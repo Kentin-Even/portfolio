@@ -1,0 +1,223 @@
+/* Braise — theme.css (GÉNÉRÉ par build.py depuis les mêmes données que tokens.json — ne pas éditer à la main)
+ * Tailwind CSS v4 : ce fichier EST la configuration Tailwind (pas de tailwind.config.js).
+ * Usage (src/styles/app.css) :
+ *   @import "tailwindcss";
+ *   @import "./theme.css";
+ * Thème : suit le système ; forcer avec <html data-theme="light|dark">.
+ * Les utilitaires `dark:` NE DOIVENT PAS être utilisés : les tokens sémantiques basculent seuls.
+ */
+
+/* 1. Primitives — jamais référencées dans les composants */
+:root {
+  --ash-50: #FFF8F0;
+  --ash-100: #F8EDE0;
+  --ash-200: #E8DACB;
+  --ash-300: #D2C0AE;
+  --ash-400: #A99A8B;
+  --ash-500: #85776A;
+  --ash-600: #6E5F53;
+  --ash-700: #4A3D33;
+  --ash-800: #33271E;
+  --ash-850: #221812;
+  --ash-900: #1A120C;
+  --ash-950: #120D0A;
+  --ember-300: #FF9466;
+  --ember-400: #FF6A2B;
+  --ember-600: #BD3907;
+  --ember-700: #9E3008;
+  --moss-400: #7CCB8F;
+  --moss-600: #2C6E43;
+  --red-400: #FF8F85;
+  --red-600: #B3261E;
+}
+
+/* 2. Tokens exposés à Tailwind (génèrent les utilitaires) */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --font-weight-*: initial;
+  --ease-*: initial;
+  --container-*: initial;
+  --font-serif: initial;
+  --breakpoint-2xl: initial;
+
+  /* Couleurs sémantiques (valeurs light) */
+  --color-canvas: var(--ash-50);
+  --color-raised: var(--ash-100);
+  --color-inverse: var(--ash-900);
+  --color-fg: var(--ash-900);
+  --color-fg-secondary: var(--ash-600);
+  --color-fg-disabled: var(--ash-400);
+  --color-fg-inverse: var(--ash-50);
+  --color-line: var(--ash-200);
+  --color-line-strong: var(--ash-500);
+  --color-accent: var(--ember-600);
+  --color-accent-hover: var(--ember-700);
+  --color-on-accent: var(--ash-50);
+  --color-accent-text: var(--ember-600);
+  --color-focus: var(--ash-900);
+  --color-success: var(--moss-600);
+  --color-danger: var(--red-600);
+
+  --font-sans: "Bricolage Grotesque Variable", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-weight-thin: 200;
+  --font-weight-regular: 400;
+  --font-weight-semibold: 600;
+  --font-weight-extrabold: 800;
+  --text-display: clamp(4rem, 17vw, 13rem);
+  --text-display--line-height: 0.86;
+  --text-display--letter-spacing: -0.05em;
+  --text-display--font-weight: 800;
+  --text-h1: clamp(2.441rem, 6vw, 3.815rem);
+  --text-h1--line-height: 1.0;
+  --text-h1--letter-spacing: -0.04em;
+  --text-h1--font-weight: 800;
+  --text-h2: clamp(1.953rem, 4.5vw, 3.052rem);
+  --text-h2--line-height: 1.05;
+  --text-h2--letter-spacing: -0.035em;
+  --text-h2--font-weight: 800;
+  --text-h3: 1.953rem;
+  --text-h3--line-height: 1.1;
+  --text-h3--letter-spacing: -0.02em;
+  --text-h3--font-weight: 600;
+  --text-h4: 1.25rem;
+  --text-h4--line-height: 1.3;
+  --text-h4--letter-spacing: -0.01em;
+  --text-h4--font-weight: 600;
+  --text-lead: 1.25rem;
+  --text-lead--line-height: 1.5;
+  --text-lead--letter-spacing: 0em;
+  --text-lead--font-weight: 400;
+  --text-body: 1rem;
+  --text-body--line-height: 1.6;
+  --text-body--letter-spacing: 0em;
+  --text-body--font-weight: 400;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.5;
+  --text-small--letter-spacing: 0em;
+  --text-small--font-weight: 400;
+  --text-meta: 0.875rem;
+  --text-meta--line-height: 1.4;
+  --text-meta--letter-spacing: 0em;
+  --text-meta--font-weight: 400;
+  --text-meta-sm: 0.75rem;
+  --text-meta-sm--line-height: 1.4;
+  --text-meta-sm--letter-spacing: 0.01em;
+  --text-meta-sm--font-weight: 400;
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 12px;
+  --radius-full: 9999px;
+  --container-content: 75rem;
+  --container-reading: 42rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+  --spacing: 0.25rem;
+}
+
+/* 3. Tokens hors namespace Tailwind — s'utilisent via la syntaxe z-(--z-nav), duration-(--duration-fast), h-(--size-nav) */
+:root {
+  --space-0: 0.0rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1.0rem;
+  --space-6: 1.5rem;
+  --space-7: 1.75rem;
+  --space-8: 2.0rem;
+  --space-10: 2.5rem;
+  --space-12: 3.0rem;
+  --space-16: 4.0rem;
+  --space-24: 6.0rem;
+  --space-32: 8.0rem;
+  --space-40: 10.0rem;
+  --border-hairline: 1px;
+  --border-thick: 2px;
+  --z-base: 0;
+  --z-raised: 10;
+  --z-nav: 100;
+  --z-menu: 200;
+  --z-cursor: 900;
+  --z-skip: 1000;
+  --duration-instant: 80ms;
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 450ms;
+  --duration-reveal: 800ms;
+  --duration-stagger: 45ms;
+  --size-cursor-rest: 12px;
+  --size-cursor-hover: 48px;
+  --size-cursor-label: 80px;
+  --size-control-md: 48px;
+  --size-control-sm: 40px;
+  --size-tag: 28px;
+  --size-nav: 64px;
+  --size-icon-sm: 16px;
+  --size-icon-md: 20px;
+  --size-icon-lg: 24px;
+  --scale-press: 0.97;
+  --scale-media-hover: 1.03;
+  --cursor-lerp: 0.2;
+  color-scheme: light;
+}
+
+/* 4. Mode sombre */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-canvas: var(--ash-950);
+    --color-raised: var(--ash-850);
+    --color-inverse: var(--ash-100);
+    --color-fg: var(--ash-100);
+    --color-fg-secondary: var(--ash-400);
+    --color-fg-disabled: var(--ash-600);
+    --color-fg-inverse: var(--ash-950);
+    --color-line: var(--ash-800);
+    --color-line-strong: var(--ash-500);
+    --color-accent: var(--ember-400);
+    --color-accent-hover: var(--ember-300);
+    --color-on-accent: var(--ash-950);
+    --color-accent-text: var(--ember-400);
+    --color-focus: var(--ash-100);
+    --color-success: var(--moss-400);
+    --color-danger: var(--red-400);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --color-canvas: var(--ash-950);
+  --color-raised: var(--ash-850);
+  --color-inverse: var(--ash-100);
+  --color-fg: var(--ash-100);
+  --color-fg-secondary: var(--ash-400);
+  --color-fg-disabled: var(--ash-600);
+  --color-fg-inverse: var(--ash-950);
+  --color-line: var(--ash-800);
+  --color-line-strong: var(--ash-500);
+  --color-accent: var(--ember-400);
+  --color-accent-hover: var(--ember-300);
+  --color-on-accent: var(--ash-950);
+  --color-accent-text: var(--ember-400);
+  --color-focus: var(--ash-100);
+  --color-success: var(--moss-400);
+  --color-danger: var(--red-400);
+  color-scheme: dark;
+}
+
+/* 5. Base */
+@layer base {
+  html { background: var(--color-canvas); color: var(--color-fg); font-family: var(--font-sans); font-optical-sizing: auto; -webkit-font-smoothing: antialiased; scroll-behavior: smooth; scroll-padding-top: var(--size-nav); }
+  body { font-size: var(--text-body); line-height: var(--text-body--line-height); }
+  ::selection { background: var(--color-accent); color: var(--color-on-accent); }
+  :focus-visible { outline: var(--border-thick) solid var(--color-focus); outline-offset: var(--border-thick); }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+}

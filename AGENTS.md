@@ -24,3 +24,12 @@ Règles, via les outils MCP Notion (`notion-fetch`, `notion-query-data-sources`,
 - Tout travail nouveau ou découvert en route (bug, dette) devient une carte, avec statut, priorité, type et estimation.
 - Ne jamais supprimer ni vider une carte sans demande explicite.
 - Si Notion est indisponible, le dire et continuer ; ne pas inventer l'état du Kanban.
+
+## Design system (Braise)
+
+Le design du site vit dans `design/` : `DESIGN.md` (règles, normatif), `theme.css` (valeurs, fait foi ; config Tailwind v4), `tokens.json` (source DTCG), `styleguide.html` (référence visuelle).
+
+- Avant toute tâche UI, lire `design/DESIGN.md` et respecter ses règles MUST / MUST NOT.
+- Toute valeur visuelle vient d'un token : pas de valeur arbitraire Tailwind, pas de couleur en dur, pas d'utilitaire `dark:`.
+- `theme.css` et `tokens.json` sont générés : ne pas les éditer à la main.
+- `theme.css` n'est pas encore branché dans `src/styles.css` (les tokens shadcn actuels coexistent) ; migrer les composants `src/components/ui/` vers ces tokens fait partie de l'implémentation.

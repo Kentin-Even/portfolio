@@ -10,6 +10,7 @@
 			"!**/.nitro",
 			"!**/.tanstack",
 			"!**/drizzle",
+			"!**/design",
 			"!**/src/routeTree.gen.ts",
 			"!**/components.json",
 			"!**/.claude",
