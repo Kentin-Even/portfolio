@@ -45,6 +45,7 @@ import {
 	orionLinkStates,
 } from "#/lib/traffic/link-state";
 import { orionLinks } from "#/lib/traffic/orion";
+import { type Flow, linkParticles, PARTICLES } from "#/lib/traffic/particles";
 import { cn } from "#/lib/utils";
 
 const icons: Record<Kind, LucideIcon> = {
@@ -155,11 +156,18 @@ function positionNetwork(simulation: Graph, display: Graph, compact: boolean) {
 }
 
 type View = { selected: string | null; down: ReadonlySet<string>; second: number };
+/** Ce que dessinent les particules : débits livrés par lien et style lu dans les tokens. */
+type Particles = { flows: Map<string, Flow>; color: string; radius: number; button: number };
+type Projection = {
+	graphToViewport(p: { x: number; y: number }): { x: number; y: number };
+	scaleSize(size: number): number;
+};
 
 /** Repeint le graphe Sigma pour une vue donnée ; WebGL ne lit pas les variables CSS, on lit donc les tokens. */
-function paint(graph: Graph, container: HTMLElement, { selected, down, second }: View) {
+function paint(graph: Graph, container: HTMLElement, { selected, down, second }: View): Particles {
 	const path = new Set(selected ? pathToRoot(trace(allLinks, down, ROOT), selected) : []);
-	const states = orionLinkStates(orionFrame(second, down), down);
+	const frame = orionFrame(second, down);
+	const states = orionLinkStates(frame, down);
 	const css = getComputedStyle(container);
 	const token = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
 	// La couleur ne dit que l'état du lien : ni la sélection ni la charge ne touchent l'épaisseur ou les tirets.
@@ -190,6 +198,65 @@ function paint(graph: Graph, container: HTMLElement, { selected, down, second }:
 			backdropPadding: ring,
 		});
 	});
+	return {
+		flows: new Map(frame.links.map((l) => [l.linkId, l])),
+		color: token("fg"),
+		radius: ring,
+		button: Number.parseFloat(css.getPropertyValue("--size-control-sm")) / 2,
+	};
+}
+
+/**
+ * Dessine les particules sur le canvas superposé, avec la projection de Sigma (alignée sur les boutons HTML).
+ * `travelled` : pixels parcourus ; mouvement réduit → repères fixes en chevrons au lieu de points mobiles.
+ */
+function drawParticles(
+	canvas: HTMLCanvasElement,
+	sigma: Projection,
+	graph: Graph,
+	{ flows, color, radius, button }: Particles,
+	travelled: number,
+	reduced: boolean,
+) {
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return;
+	const dpr = window.devicePixelRatio || 1;
+	const width = Math.round(canvas.clientWidth * dpr);
+	const height = Math.round(canvas.clientHeight * dpr);
+	if (canvas.width !== width || canvas.height !== height) {
+		canvas.width = width;
+		canvas.height = height;
+	}
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+	ctx.fillStyle = color;
+	ctx.strokeStyle = color;
+	ctx.lineWidth = radius / 2;
+	// Dégagement d'une extrémité : le bouton HTML d'un équipement ou le disque Sigma d'un saut, plus une marge.
+	const clearance = (id: string, attrs: { displaySize?: number }) =>
+		(byId.has(id) ? button : sigma.scaleSize(attrs.displaySize ?? 0)) + 2 * radius;
+	ctx.beginPath();
+	graph.forEachEdge((_edge, attrs, source, target, sourceAttrs, targetAttrs) => {
+		const flow = flows.get(attrs.linkId);
+		if (!flow) return;
+		const from = sigma.graphToViewport(sourceAttrs as { x: number; y: number });
+		const to = sigma.graphToViewport(targetAttrs as { x: number; y: number });
+		const trim = [clearance(source, sourceAttrs), clearance(target, targetAttrs)] as const;
+		for (const p of linkParticles(from, to, flow, reduced ? 0 : travelled, trim)) {
+			if (reduced) {
+				// Chevron fixe pointant dans le sens du trafic.
+				const a = 2 * radius;
+				ctx.moveTo(p.x + a * Math.cos(p.angle + 2.5), p.y + a * Math.sin(p.angle + 2.5));
+				ctx.lineTo(p.x, p.y);
+				ctx.lineTo(p.x + a * Math.cos(p.angle - 2.5), p.y + a * Math.sin(p.angle - 2.5));
+			} else {
+				ctx.moveTo(p.x + radius, p.y);
+				ctx.arc(p.x, p.y, radius, 0, 2 * Math.PI);
+			}
+		}
+	});
+	if (reduced) ctx.stroke();
+	else ctx.fill();
 }
 
 export function NetworkDemo() {
@@ -207,6 +274,10 @@ export function NetworkDemo() {
 	const graph = useRef<Graph | null>(null);
 	// Copie de la vue pour les rappels Sigma et thème, qui vivent hors du rendu React.
 	const view = useRef<View>({ selected, down, second: simulatedSecond });
+	const overlay = useRef<HTMLCanvasElement>(null);
+	const particles = useRef<Particles | null>(null);
+	// Redessin des particules, fourni par le montage une fois Sigma prêt.
+	const drawParticlesNow = useRef(() => {});
 
 	const parent = useMemo(() => trace(allLinks, down, ROOT), [down]);
 	const status = (id: string): Status =>
@@ -232,7 +303,9 @@ export function NetworkDemo() {
 	const current = selected ? byId.get(selected) : undefined;
 
 	const repaint = () => {
-		if (graph.current && stage.current) paint(graph.current, stage.current, view.current);
+		if (graph.current && stage.current)
+			particles.current = paint(graph.current, stage.current, view.current);
+		drawParticlesNow.current();
 	};
 	// Le graphe Sigma vit hors de React : chaque action met à jour l'état et le repeint directement.
 	const update = (next: View) => {
@@ -275,9 +348,50 @@ export function NetworkDemo() {
 		position();
 		simulation.on("eachNodeAttributesUpdated", position);
 		compact.addEventListener("change", position);
-		let renderer: { kill(): void } | undefined;
+		let renderer: (Projection & { kill(): void }) | undefined;
+		// Particules : la distance parcourue n'avance qu'en lecture, au temps réel écoulé (jamais au nombre d'images).
+		const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+		let travelled = 0;
+		let last = 0;
+		let frameId = 0;
+		const draw = () => {
+			if (renderer && overlay.current && particles.current)
+				drawParticles(
+					overlay.current,
+					renderer,
+					g,
+					particles.current,
+					travelled,
+					reducedMotion.matches,
+				);
+		};
+		drawParticlesNow.current = draw;
+		const tick = (now: number) => {
+			travelled += (Math.max(0, now - last) / 1000) * PARTICLES.speedPxPerSecond;
+			last = now;
+			draw();
+			frameId = requestAnimationFrame(tick);
+		};
+		// Boucle active seulement en lecture effective : arrêtée en pause, pendant un glisser, onglet masqué ou mouvement réduit.
+		const animate = () => {
+			const moving = renderer !== undefined && timeline.running() && !reducedMotion.matches;
+			if (moving && !frameId) {
+				last = performance.now();
+				frameId = requestAnimationFrame(tick);
+			} else if (!moving && frameId) {
+				cancelAnimationFrame(frameId);
+				frameId = 0;
+				draw();
+			}
+		};
+		const onReducedMotion = () => {
+			animate();
+			draw();
+		};
+		reducedMotion.addEventListener("change", onReducedMotion);
 		let layout: { kill(): void } | undefined;
 		let settle: ReturnType<typeof setTimeout> | undefined;
+		let resized: ResizeObserver | undefined;
 		let cancelled = false;
 		// Import dynamique : Sigma touche à WebGL et le layout à un Web Worker, absents pendant le rendu serveur.
 		Promise.all([
@@ -345,10 +459,16 @@ export function NetworkDemo() {
 						li.style.left = `${x}px`;
 						li.style.top = `${y}px`;
 					});
+					// Même projection que les boutons : alignés après layout, zoom, redimensionnement ou changement de densité.
+					draw();
 				});
+				// Sigma n'écoute que `resize` de la fenêtre : une barre de défilement qui apparaît change aussi la largeur.
+				resized = new ResizeObserver(() => sigma.scheduleRender());
+				resized.observe(container);
 				renderer = sigma;
 				graph.current = g;
 				repaint();
+				animate();
 				// Disposition par forces (ForceAtlas2) des sauts de la route, animée puis figée.
 				const fa2 = new FA2Layout(simulation, {
 					settings: {
@@ -369,6 +489,7 @@ export function NetworkDemo() {
 		mq.addEventListener("change", repaint);
 		const unsubscribe = timeline.subscribe((next) => {
 			setClock(next);
+			animate();
 			const second = Math.floor(next.second);
 			if (second === view.current.second) return;
 			view.current = { ...view.current, second };
@@ -381,10 +502,14 @@ export function NetworkDemo() {
 		return () => {
 			unsubscribe();
 			timeline.pause();
+			cancelAnimationFrame(frameId);
+			reducedMotion.removeEventListener("change", onReducedMotion);
+			drawParticlesNow.current = () => {};
 			document.removeEventListener("visibilitychange", onVisibility);
 			cancelled = true;
 			clearTimeout(settle);
 			layout?.kill();
+			resized?.disconnect();
 			simulation.off("eachNodeAttributesUpdated", position);
 			compact.removeEventListener("change", position);
 			renderer?.kill();
@@ -430,6 +555,8 @@ export function NetworkDemo() {
 
 			<div className="relative aspect-3/4 overflow-hidden rounded-md border border-line bg-raised md:aspect-16/10">
 				<div ref={stage} aria-hidden="true" className="absolute inset-0" />
+				{/* Particules au-dessus des liaisons, sous les boutons, sans capter le pointeur. */}
+				<canvas ref={overlay} className="pointer-events-none absolute inset-0 size-full" />
 				<ul className="pointer-events-none absolute inset-0">
 					{nodes.map((n) => {
 						const s = status(n.id);

@@ -139,9 +139,16 @@ test("timeline : sauts et curseur sans lecture, puis lecture ×60 et pause", asy
 	}));
 	theme = "light:";
 	stubTokens();
+	// Boucle des particules : jamais au montage, seulement en lecture.
+	const raf = vi.fn(() => 7);
+	const caf = vi.fn();
+	vi.stubGlobal("requestAnimationFrame", raf);
+	vi.stubGlobal("cancelAnimationFrame", caf);
 	const previous = display;
-	render(<NetworkDemo />);
+	const { container, unmount } = render(<NetworkDemo />);
 	await waitFor(() => expect(display).not.toBe(previous));
+	expect(container.querySelector("canvas")).toHaveClass("pointer-events-none");
+	expect(raf).not.toHaveBeenCalled();
 	const time = () => screen.getByText(/^\d\d:\d\d$/).textContent;
 	const slider = screen.getByRole("slider", { name: /Heure simulée/ });
 	expect(time()).toBe("20:30");
@@ -158,17 +165,26 @@ test("timeline : sauts et curseur sans lecture, puis lecture ×60 et pause", asy
 	expect(screen.getByRole("button", { name: "Lire" })).toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "×60" })).toHaveAttribute("aria-pressed", "true");
 
-	vi.useFakeTimers();
+	// rAF reste le stub ci-dessus pour observer la boucle.
+	vi.useFakeTimers({
+		toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+	});
 	try {
 		fireEvent.click(screen.getByRole("button", { name: "Lire" }));
+		expect(raf).toHaveBeenCalledTimes(1);
 		act(() => vi.advanceTimersByTime(2000));
 		expect(time()).toBe("07:02");
 		fireEvent.click(screen.getByRole("button", { name: "×360" }));
 		act(() => vi.advanceTimersByTime(1000));
 		expect(time()).toBe("07:08");
 		fireEvent.click(screen.getByRole("button", { name: "Mettre en pause" }));
+		expect(caf).toHaveBeenCalledWith(7);
 		act(() => vi.advanceTimersByTime(5000));
 		expect(time()).toBe("07:08");
+		fireEvent.click(screen.getByRole("button", { name: "Lire" }));
+		expect(raf).toHaveBeenCalledTimes(2);
+		unmount();
+		expect(caf).toHaveBeenCalledTimes(2);
 	} finally {
 		vi.useRealTimers();
 	}
