@@ -33,3 +33,11 @@ Le design du site vit dans `design/` : `DESIGN.md` (règles, normatif), `theme.c
 - Toute valeur visuelle vient d'un token : pas de valeur arbitraire Tailwind, pas de couleur en dur, pas d'utilitaire `dark:`.
 - `theme.css` et `tokens.json` sont générés : ne pas les éditer à la main.
 - `theme.css` n'est pas encore branché dans `src/styles.css` (les tokens shadcn actuels coexistent) ; migrer les composants `src/components/ui/` vers ces tokens fait partie de l'implémentation.
+
+## Langue
+
+Toujours répondre en français, même si un skill ou un hook est rédigé en anglais ou demande l’anglais.
+
+## Fin de réponse
+Avant-dernière ligne : ce qui n'a pas été fait ou vérifié, et le risque (ponytail).
+Dernière ligne : une seule action suivante concrète (i-have-adhd).

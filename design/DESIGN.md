@@ -65,7 +65,8 @@ Seuls tokens de couleur autorisés. Utilitaire = préfixe Tailwind + nom (`bg-ca
 | `on-accent` | ash-50 | ash-950 | Texte sur `accent` / `accent-hover` |
 | `accent-text` | ember-600 | ember-400 | Soulignement de lien, texte de lien survolé |
 | `focus` | ash-900 | ash-100 | Anneau de focus clavier |
-| `success` | moss-600 | moss-400 | Texte de confirmation |
+| `success` | moss-600 | moss-400 | Texte de confirmation, second AS d'un schéma réseau (avec légende) |
+| `as-operator` | #3390CF | #7CC4F2 | AS de l'opérateur dans un schéma réseau (avec légende), jamais du texte. Défini dans `src/styles.css` |
 | `danger` | red-600 | red-400 | Texte d'erreur |
 
 Il n'existe **que deux niveaux de texte** (`fg`, `fg-secondary`) plus `fg-disabled`. MUST NOT créer un troisième niveau avec `opacity`. *Pourquoi : l'opacité se multiplie avec le fond et fait tomber le contraste sous AA sur `raised`.*

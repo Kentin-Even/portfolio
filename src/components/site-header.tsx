@@ -1,6 +1,7 @@
 import { Menu, Monitor, Moon, Sun, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
+import { useMountEffect } from "#/hooks/use-mount-effect";
 
 const links = [
 	{ id: "projets", label: "Projets" },
@@ -19,10 +20,10 @@ const themes: Record<Theme, { next: Theme; label: string; Icon: typeof Sun }> = 
 function ThemeButton() {
 	const [theme, setTheme] = useState<Theme>("system");
 	// Le script inline de __root.tsx a déjà posé data-theme avant le rendu ; on s'y aligne.
-	useEffect(() => {
+	useMountEffect(() => {
 		const t = document.documentElement.dataset.theme;
 		if (t === "light" || t === "dark") setTheme(t);
-	}, []);
+	});
 
 	const { next, label, Icon } = themes[theme];
 	return (
@@ -55,7 +56,7 @@ export function SiteHeader() {
 	const [open, setOpen] = useState(false);
 	const dialog = useRef<HTMLDialogElement>(null);
 
-	useEffect(() => {
+	useMountEffect(() => {
 		const onScroll = () => setScrolled(window.scrollY > 8);
 		onScroll();
 		window.addEventListener("scroll", onScroll, { passive: true });
@@ -78,13 +79,15 @@ export function SiteHeader() {
 			window.removeEventListener("scroll", onScroll);
 			observer.disconnect();
 		};
-	}, []);
+	});
 
 	// <dialog> modal : focus piégé et fermeture par Échap fournis par le navigateur.
-	useEffect(() => {
-		if (open) dialog.current?.showModal();
-		else dialog.current?.close();
-	}, [open]);
+	// Toute fermeture (bouton, lien, Échap) passe par onClose, qui remet `open` à false.
+	const openMenu = () => {
+		setOpen(true);
+		dialog.current?.showModal();
+	};
+	const closeMenu = () => dialog.current?.close();
 
 	return (
 		<header
@@ -121,7 +124,7 @@ export function SiteHeader() {
 							aria-label="Ouvrir le menu"
 							aria-expanded={open}
 							aria-controls="menu-mobile"
-							onClick={() => setOpen(true)}
+							onClick={openMenu}
 						>
 							<Menu strokeWidth={1.5} aria-hidden="true" />
 						</Button>
@@ -142,7 +145,7 @@ export function SiteHeader() {
 						variant="secondary"
 						size="icon"
 						aria-label="Fermer le menu"
-						onClick={() => setOpen(false)}
+						onClick={closeMenu}
 					>
 						<X strokeWidth={1.5} aria-hidden="true" />
 					</Button>
@@ -150,7 +153,7 @@ export function SiteHeader() {
 				<ul className="flex flex-col gap-4 px-4 pt-12 md:px-6">
 					{links.map(({ id, label }) => (
 						<li key={id}>
-							<a href={`/#${id}`} className="rounded-sm text-h2" onClick={() => setOpen(false)}>
+							<a href={`/#${id}`} className="rounded-sm text-h2" onClick={closeMenu}>
 								{label}
 							</a>
 						</li>

@@ -4,6 +4,19 @@
 @import "../design/theme.css";
 @plugin "@tailwindcss/typography";
 
+/* Bleu de l'AS opérateur (DESIGN.md §2.2). Ici car theme.css est généré : à reporter dans sa source. */
+@theme {
+	--color-as-operator: #3390cf;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--color-as-operator: #7cc4f2;
+	}
+}
+:root[data-theme="dark"] {
+	--color-as-operator: #7cc4f2;
+}
+
 /* Point ember du nom (DESIGN.md §8.9) ; dimensions en em pour suivre la taille du texte. */
 .ember-dot {
 	display: inline-block;

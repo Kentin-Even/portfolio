@@ -59,13 +59,14 @@ function Orion() {
 				</h2>
 				<p className="mt-2 max-w-reading text-body text-fg-secondary">
 					Cherchez un équipement, filtrez par catégorie, sélectionnez-en un pour voir son chemin
-					jusqu'à Internet, puis simulez une panne pour voir ce qu'elle entraîne.
+					jusqu'au DNS de Google, puis simulez une panne pour voir ce qu'elle entraîne.
 				</p>
 				<div className="mt-6">
 					<NetworkDemo />
 				</div>
 				<p className="mt-4 text-small text-fg-secondary">
-					Représentation reconstituée, données fictives.
+					Représentation reconstituée, données fictives. Seule la route vers 8.8.8.8 est réelle
+					(traceroute depuis un réseau domestique).
 				</p>
 			</section>
 

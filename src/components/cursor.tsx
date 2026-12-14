@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useMountEffect } from "#/hooks/use-mount-effect";
 
 type State = "rest" | "hover" | "label" | "hidden";
 
@@ -9,7 +10,7 @@ export function Cursor() {
 	const disc = useRef<HTMLSpanElement>(null);
 	const label = useRef<HTMLSpanElement>(null);
 
-	useEffect(() => {
+	useMountEffect(() => {
 		if (
 			!matchMedia("(hover: hover) and (pointer: fine)").matches ||
 			matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -96,7 +97,7 @@ export function Cursor() {
 			document.removeEventListener("pointerdown", onDown);
 			document.removeEventListener("pointerup", onUp);
 		};
-	}, []);
+	});
 
 	return (
 		<div

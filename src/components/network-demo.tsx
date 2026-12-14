@@ -1,30 +1,36 @@
+import Graph from "graphology";
 import {
 	Camera,
 	CircleAlert,
 	Globe,
-	HardDrive,
 	Laptop,
 	type LucideIcon,
 	Monitor,
-	Network,
 	Printer,
+	Radio,
 	Router,
 	Smartphone,
 	Tv,
 	Wifi,
 } from "lucide-react";
-import { type CSSProperties, useMemo, useState } from "react";
+
+import { type CSSProperties, useMemo, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
 	type Category,
 	categories,
+	HOP_COUNT,
+	type HopRole,
 	type Kind,
 	kindLabel,
 	links,
 	type NetNode,
 	nodes,
 	ROOT,
+	routeLinks,
+	routeNodes,
 } from "#/content/orion";
+import { useMountEffect } from "#/hooks/use-mount-effect";
 import { pathToRoot, trace } from "#/lib/network";
 import { cn } from "#/lib/utils";
 
@@ -32,13 +38,12 @@ const icons: Record<Kind, LucideIcon> = {
 	internet: Globe,
 	box: Router,
 	wifi: Wifi,
-	switch: Network,
-	nas: HardDrive,
-	phone: Smartphone,
-	laptop: Laptop,
 	tv: Tv,
 	pc: Monitor,
+	phone: Smartphone,
+	laptop: Laptop,
 	printer: Printer,
+	hue: Radio,
 	camera: Camera,
 };
 
@@ -49,18 +54,118 @@ const statusLabel: Record<Status, string> = {
 	offline: "hors ligne",
 };
 
+// La taille d'un saut dit son importance dans le réseau, d'après sa fonction supposée.
+const roleSize: Record<HopRole, number> = {
+	olt: 3,
+	collecte: 4,
+	bng: 6,
+	"google-core": 6,
+	peering: 8,
+	border: 8,
+	backbone: 11,
+};
+// La couleur d'un saut dit à quel AS il appartient ; `fill` répète `tone` pour la légende HTML.
+const asStyles: { as: number | null; label: string; tone: string; fill: string }[] = [
+	{ as: 5410, label: "AS5410, Bouygues Telecom", tone: "as-operator", fill: "fill-as-operator" },
+	{ as: 15169, label: "AS15169, Google", tone: "success", fill: "fill-success" },
+	{ as: null, label: "AS inconnu", tone: "line-strong", fill: "fill-line-strong" },
+];
+const layer2 = new Set(["olt", "collecte"]);
+
 const byId = new Map(nodes.map((n) => [n.id, n]));
-const labelOf = (id: string) => byId.get(id)?.label ?? id;
-const neighbors = (id: string) => links.flatMap(([a, b]) => (a === id ? [b] : b === id ? [a] : []));
-const place = (n: NetNode): CSSProperties => ({ left: `${n.x / 8}%`, top: `${n.y / 4.8}%` });
+const allLinks = [...links, ...routeLinks];
+const labels = new Map([...nodes, ...routeNodes].map((n) => [n.id, n.label]));
+const hopTones = new Map(
+	routeNodes.map((n) => [n.id, asStyles.find((s) => s.as === n.as)?.tone ?? "line-strong"]),
+);
+const labelOf = (id: string) => labels.get(id) ?? id;
+const neighbors = (id: string) =>
+	allLinks.flatMap(([a, b]) => (a === id ? [b] : b === id ? [a] : []));
+// Décalages par rapport à la box, Y vers le bas. Le PC prolonge la branche de l’AP.
+const fan = new Map<string, readonly [dx: number, dy: number, compactDy: number]>([
+	["ap", [-150, 0, 42]],
+	["pc 1", [-225, 80, 124]],
+	["pc 2", [-170, 80, 124]],
+	["living room tv", [-110, 80, 210]],
+	["hue", [-60, 110, 144]],
+	["camera", [0, 130, 160]],
+	["iphone 1", [60, 125, 100]],
+	["macbook air", [110, 100, 170]],
+	["printer", [150, 70, 86]],
+]);
+const place = (n: NetNode): CSSProperties => {
+	const offset = fan.get(n.id);
+	return offset
+		? { left: `${50 + offset[0] / 7}%`, top: `${50 + offset[1] / 5}%` }
+		: { left: "50%", top: n.id === ROOT ? "7%" : "50%" };
+};
+
+// Le worker garde ses propres coordonnées : l’éventail ne perturbe pas les forces côté DNS.
+function positionNetwork(simulation: Graph, display: Graph, compact: boolean) {
+	const box = simulation.getNodeAttributes("box");
+	display.updateEachNodeAttributes(
+		(id, attrs) => {
+			const offset = fan.get(id);
+			if (!offset) {
+				const { x, y } = simulation.getNodeAttributes(id);
+				return { ...attrs, x, y };
+			}
+			const [dx, dy, compactDy] = offset;
+			return {
+				...attrs,
+				x: box.x + dx * (compact ? 0.5 : 1),
+				y: box.y - (compact ? compactDy : dy),
+			};
+		},
+		{ attributes: ["x", "y"] },
+	);
+}
+
+type View = { selected: string | null; down: ReadonlySet<string> };
+
+/** Repeint le graphe Sigma pour une vue donnée ; WebGL ne lit pas les variables CSS, on lit donc les tokens. */
+function paint(graph: Graph, container: HTMLElement, { selected, down }: View) {
+	const parent = trace(allLinks, down, ROOT);
+	const path = selected ? pathToRoot(parent, selected) : [];
+	const ok = (id: string) => !down.has(id) && parent.has(id);
+	const css = getComputedStyle(container);
+	const token = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
+	graph.forEachEdge((edge, _attrs, a, b) => {
+		const onPath =
+			(path.includes(a) && parent.get(a) === b) || (path.includes(b) && parent.get(b) === a);
+		// La couche 2 box → BNG reste en trait faible : on suppose son trajet, on ne le voit pas.
+		const tone = onPath
+			? "accent"
+			: ok(a) && ok(b) && !layer2.has(a) && !layer2.has(b)
+				? "line-strong"
+				: "line";
+		graph.mergeEdgeAttributes(edge, { color: token(tone), size: onPath ? 2 : 1.5 });
+	});
+	const labelStyle = {
+		labelColor: token("fg-secondary"),
+		labelFont: css.getPropertyValue("--font-mono").trim(),
+		labelSize:
+			Number.parseFloat(css.getPropertyValue("--text-meta-sm")) *
+			Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+	};
+	graph.forEachNode((id) => {
+		// Un saut garde la couleur de son AS même sur le chemin actif : les liaisons suffisent à le montrer.
+		graph.mergeNodeAttributes(id, { ...labelStyle, color: token(hopTones.get(id) ?? "line") });
+	});
+}
 
 export function NetworkDemo() {
 	const [selected, setSelected] = useState<string | null>(null);
 	const [down, setDown] = useState<ReadonlySet<string>>(new Set());
 	const [query, setQuery] = useState("");
 	const [category, setCategory] = useState<Category | null>(null);
+	const stage = useRef<HTMLDivElement>(null);
+	const items = useRef(new Map<string, HTMLLIElement>());
+	const graph = useRef<Graph | null>(null);
+	// Copie de la vue pour les rappels Sigma et thème, qui vivent hors du rendu React.
+	const view = useRef<View>({ selected, down });
 
-	const parent = useMemo(() => trace(links, down, ROOT), [down]);
+	const parent = useMemo(() => trace(allLinks, down, ROOT), [down]);
 	const status = (id: string): Status =>
 		down.has(id) ? "failed" : parent.has(id) ? "ok" : "offline";
 	const path = selected ? pathToRoot(parent, selected) : [];
@@ -75,19 +180,117 @@ export function NetworkDemo() {
 	const offline = nodes.filter((n) => status(n.id) === "offline");
 	const current = selected ? byId.get(selected) : undefined;
 
-	const toggleDown = (id: string) =>
-		setDown((prev) => {
-			const next = new Set(prev);
-			if (!next.delete(id)) next.add(id);
-			return next;
-		});
+	const repaint = () => {
+		if (graph.current && stage.current) paint(graph.current, stage.current, view.current);
+	};
+	// Le graphe Sigma vit hors de React : chaque action met à jour l'état et le repeint directement.
+	const update = (next: View) => {
+		setSelected(next.selected);
+		setDown(next.down);
+		view.current = next;
+		repaint();
+	};
+	const select = (id: string | null) => update({ selected: id, down });
+	const toggleDown = (id: string) => {
+		const next = new Set(down);
+		if (!next.delete(id)) next.add(id);
+		update({ selected, down: next });
+	};
 
-	const linkClass = (a: string, b: string) =>
-		(path.includes(a) && parent.get(a) === b) || (path.includes(b) && parent.get(b) === a)
-			? "stroke-accent"
-			: status(a) === "ok" && status(b) === "ok"
-				? "stroke-line-strong"
-				: "stroke-line";
+	// Sigma (WebGL) dessine les liaisons ; les boutons HTML restent au-dessus pour les icônes et l'accessibilité.
+	useMountEffect(() => {
+		const container = stage.current;
+		if (!container) return;
+		const g = new Graph();
+		for (const n of nodes) g.addNode(n.id, { x: n.x, y: -n.y, size: 16, displaySize: 1 }); // y de Sigma pointe vers le haut
+		// Les sauts du traceroute n'existent que dans Sigma : points numérotés, sans bouton HTML.
+		for (const n of routeNodes)
+			g.addNode(n.id, {
+				x: n.x,
+				y: -n.y,
+				size: roleSize[n.role],
+				displaySize: roleSize[n.role],
+				label: n.tag,
+			});
+		for (const [a, b] of allLinks) g.addEdge(a, b);
+		const simulation = g.copy();
+		const compact = matchMedia("(width < 48rem)");
+		const position = () => positionNetwork(simulation, g, compact.matches);
+		position();
+		simulation.on("eachNodeAttributesUpdated", position);
+		compact.addEventListener("change", position);
+		let renderer: { kill(): void } | undefined;
+		let layout: { kill(): void } | undefined;
+		let settle: ReturnType<typeof setTimeout> | undefined;
+		let cancelled = false;
+		// Import dynamique : Sigma touche à WebGL et le layout à un Web Worker, absents pendant le rendu serveur.
+		Promise.all([
+			import("sigma"),
+			import("graphology-layout-forceatlas2"),
+			import("graphology-layout-forceatlas2/worker"),
+		]).then(
+			([{ default: Sigma, DEFAULT_STYLES }, { default: forceAtlas2 }, { default: FA2Layout }]) => {
+				if (cancelled) return;
+				const sigma = new Sigma(g, container, {
+					styles: {
+						nodes: {
+							...DEFAULT_STYLES.nodes,
+							// size sert au layout (rayon du bouton HTML pour l'anti-chevauchement) ; displaySize à l'écran.
+							size: { attribute: "displaySize" },
+							labelColor: { attribute: "labelColor" },
+							labelFont: { attribute: "labelFont" },
+							labelSize: { attribute: "labelSize" },
+							labelVisibility: "visible",
+							labelPosition: "above",
+							// Aucun effet au survol : on retire le halo blanc et le passage au premier plan de Sigma.
+							backdropVisibility: "hidden",
+							depth: "nodes",
+						},
+					},
+					settings: { stagePadding: 40 },
+				});
+				sigma.on("afterRender", () => {
+					g.forEachNode((id, attrs) => {
+						const li = items.current.get(id);
+						if (!li) return;
+						const { x, y } = sigma.graphToViewport(attrs as { x: number; y: number });
+						li.style.left = `${x}px`;
+						li.style.top = `${y}px`;
+					});
+				});
+				renderer = sigma;
+				graph.current = g;
+				repaint();
+				// Disposition par forces (ForceAtlas2) des sauts de la route, animée puis figée.
+				const fa2 = new FA2Layout(simulation, {
+					settings: {
+						...forceAtlas2.inferSettings(simulation),
+						scalingRatio: 30,
+						adjustSizes: true,
+					},
+				});
+				fa2.start();
+				settle = setTimeout(() => fa2.stop(), 2000);
+				layout = fa2;
+			},
+		);
+		// Changement de thème : les tokens changent de valeur, on repeint.
+		const observer = new MutationObserver(repaint);
+		observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+		const mq = matchMedia("(prefers-color-scheme: dark)");
+		mq.addEventListener("change", repaint);
+		return () => {
+			cancelled = true;
+			clearTimeout(settle);
+			layout?.kill();
+			simulation.off("eachNodeAttributesUpdated", position);
+			compact.removeEventListener("change", position);
+			renderer?.kill();
+			graph.current = null;
+			observer.disconnect();
+			mq.removeEventListener("change", repaint);
+		};
+	});
 
 	return (
 		<div className="flex flex-col gap-6">
@@ -123,33 +326,9 @@ export function NetworkDemo() {
 				</p>
 			</div>
 
-			<div className="relative aspect-square overflow-hidden rounded-md border border-line bg-raised md:aspect-16/10">
-				<svg
-					viewBox="0 0 800 480"
-					preserveAspectRatio="none"
-					aria-hidden="true"
-					className="absolute inset-0 size-full"
-				>
-					{links.map(([a, b]) => {
-						const from = byId.get(a);
-						const to = byId.get(b);
-						if (!from || !to) return null;
-						const cls = linkClass(a, b);
-						return (
-							<line
-								key={`${a}-${b}`}
-								x1={from.x}
-								y1={from.y}
-								x2={to.x}
-								y2={to.y}
-								strokeWidth={cls === "stroke-accent" ? 2 : 1.5}
-								vectorEffect="non-scaling-stroke"
-								className={cls}
-							/>
-						);
-					})}
-				</svg>
-				<ul className="absolute inset-0">
+			<div className="relative aspect-3/4 overflow-hidden rounded-md border border-line bg-raised md:aspect-16/10">
+				<div ref={stage} aria-hidden="true" className="absolute inset-0" />
+				<ul className="pointer-events-none absolute inset-0">
 					{nodes.map((n) => {
 						const s = status(n.id);
 						const isSelected = n.id === selected;
@@ -158,15 +337,19 @@ export function NetworkDemo() {
 						return (
 							<li
 								key={n.id}
-								className="absolute -translate-x-1/2 -translate-y-1/2"
+								ref={(el) => {
+									if (el) items.current.set(n.id, el);
+									else items.current.delete(n.id);
+								}}
+								className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2"
 								style={place(n)}
 							>
 								<button
 									type="button"
 									aria-pressed={isSelected}
 									aria-label={`${n.label}, ${statusLabel[s]}`}
-									onClick={() => setSelected(isSelected ? null : n.id)}
-									className="flex flex-col items-center gap-1 rounded-full"
+									onClick={() => select(isSelected ? null : n.id)}
+									className="relative flex flex-col items-center rounded-full"
 								>
 									<span
 										className={cn(
@@ -184,7 +367,7 @@ export function NetworkDemo() {
 									</span>
 									<span
 										className={cn(
-											"hidden whitespace-nowrap font-mono text-meta-sm md:block",
+											"absolute top-full mt-1 hidden whitespace-nowrap bg-raised font-mono text-meta-sm md:block",
 											s === "offline" || dim ? "text-fg-disabled" : "text-fg-secondary",
 											isSelected && "text-fg",
 										)}
@@ -196,6 +379,20 @@ export function NetworkDemo() {
 						);
 					})}
 				</ul>
+			</div>
+
+			<div className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-meta-sm text-fg-secondary">
+				<ul className="contents" aria-label="Couleur des routeurs selon leur AS">
+					{asStyles.map(({ label, fill }) => (
+						<li key={label} className="flex items-center gap-2">
+							<svg viewBox="0 0 8 8" aria-hidden="true" className={cn("size-3", fill)}>
+								<circle cx="4" cy="4" r="4" />
+							</svg>
+							{label}
+						</li>
+					))}
+				</ul>
+				<p>Taille : importance du routeur, de l'OLT (petit) au backbone (gros)</p>
 			</div>
 
 			<p aria-live="polite" className="text-body">
@@ -226,15 +423,21 @@ export function NetworkDemo() {
 							<dd className="text-body">{neighbors(current.id).map(labelOf).join(", ")}</dd>
 						</div>
 						<div>
-							<dt className="font-mono text-meta text-fg-secondary">Chemin vers Internet</dt>
+							<dt className="font-mono text-meta text-fg-secondary">Chemin vers le DNS Google</dt>
 							<dd className="text-body">
 								{path.length ? path.map(labelOf).join(" puis ") : "Aucun chemin"}
 							</dd>
 						</div>
+						{path.includes("box") && (
+							<div>
+								<dt className="font-mono text-meta text-fg-secondary">Sauts IP jusqu'à 8.8.8.8</dt>
+								<dd className="text-body">{HOP_COUNT}</dd>
+							</div>
+						)}
 					</dl>
 				) : (
 					<p className="text-body text-fg-secondary lg:col-span-8">
-						Sélectionnez un équipement pour voir ses liaisons et son chemin jusqu'à Internet.
+						Sélectionnez un équipement pour voir ses liaisons et son chemin jusqu'au DNS de Google.
 					</p>
 				)}
 				<div className="flex flex-wrap items-start gap-3 lg:col-span-4 lg:justify-end">
@@ -251,7 +454,12 @@ export function NetworkDemo() {
 						</Button>
 					)}
 					{down.size > 0 && (
-						<Button type="button" variant="secondary" size="sm" onClick={() => setDown(new Set())}>
+						<Button
+							type="button"
+							variant="secondary"
+							size="sm"
+							onClick={() => update({ selected, down: new Set() })}
+						>
 							Rétablir le réseau
 						</Button>
 					)}

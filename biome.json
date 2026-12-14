@@ -5,12 +5,15 @@
 		"ignoreUnknown": true,
 		"includes": [
 			"**",
+			"!**/.agents",
+			"!**/.grok",
 			"!**/node_modules",
 			"!**/.output",
 			"!**/.nitro",
 			"!**/.tanstack",
 			"!**/drizzle",
 			"!**/design",
+			"!**/skills-lock.json",
 			"!**/src/routeTree.gen.ts",
 			"!**/components.json",
 			"!**/.claude",
@@ -42,6 +45,17 @@
 			},
 			"style": {
 				"useImportType": "error",
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"paths": {
+							"react": {
+								"importNames": ["useEffect", "useLayoutEffect"],
+								"message": "Pas de useEffect : état dérivé, gestionnaire d'événement ou useMountEffect (skill no-use-effect)."
+							}
+						}
+					}
+				},
 				"noNonNullAssertion": "warn"
 			},
 			"suspicious": {
