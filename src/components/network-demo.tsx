@@ -6,6 +6,8 @@ import {
 	Laptop,
 	type LucideIcon,
 	Monitor,
+	Pause,
+	Play,
 	Printer,
 	Radio,
 	Router,
@@ -32,13 +34,15 @@ import {
 } from "#/content/orion";
 import { useMountEffect } from "#/hooks/use-mount-effect";
 import { pathToRoot, trace } from "#/lib/network";
+import { createTimeline, formatTime, SPEEDS, TIME_JUMPS, type Timeline } from "#/lib/traffic/clock";
+import { DAY_SECONDS } from "#/lib/traffic/config";
+import { activePeriod } from "#/lib/traffic/day";
 import {
 	type LinkState,
 	LOAD_THRESHOLDS,
 	linkTone,
 	orionFrame,
 	orionLinkStates,
-	SNAPSHOT_SECOND,
 } from "#/lib/traffic/link-state";
 import { orionLinks } from "#/lib/traffic/orion";
 import { cn } from "#/lib/utils";
@@ -190,8 +194,11 @@ function paint(graph: Graph, container: HTMLElement, { selected, down, second }:
 
 export function NetworkDemo() {
 	const [selected, setSelected] = useState<string | null>(null);
-	// Seconde simulée affichée : seule entrée temporelle du trafic, que la timeline fera varier.
-	const [simulatedSecond] = useState(SNAPSHOT_SECOND);
+	// Horloge hors React : elle notifie au plus à 1 Hz, jamais à chaque image.
+	const [timeline] = useState<Timeline>(() => createTimeline());
+	const [clock, setClock] = useState(timeline.state);
+	// Seconde simulée affichée : seule entrée temporelle du trafic.
+	const simulatedSecond = Math.floor(clock.second);
 	const [down, setDown] = useState<ReadonlySet<string>>(new Set());
 	const [query, setQuery] = useState("");
 	const [category, setCategory] = useState<Category | null>(null);
@@ -240,6 +247,9 @@ export function NetworkDemo() {
 		if (!next.delete(id)) next.add(id);
 		update({ ...view.current, down: next });
 	};
+	// Manipulation du curseur : l'avance est suspendue, puis lecture/pause revient tel quel.
+	const holdDrag = () => timeline.hold("drag");
+	const releaseDrag = () => timeline.release("drag");
 
 	// Sigma (WebGL) dessine les liaisons ; les boutons HTML restent au-dessus pour les icônes et l'accessibilité.
 	useMountEffect(() => {
@@ -357,7 +367,21 @@ export function NetworkDemo() {
 		observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
 		const mq = matchMedia("(prefers-color-scheme: dark)");
 		mq.addEventListener("change", repaint);
+		const unsubscribe = timeline.subscribe((next) => {
+			setClock(next);
+			const second = Math.floor(next.second);
+			if (second === view.current.second) return;
+			view.current = { ...view.current, second };
+			repaint();
+		});
+		// Onglet masqué : le temps s'arrête ; au retour, l'absence n'est pas rattrapée.
+		const onVisibility = () =>
+			document.hidden ? timeline.hold("hidden") : timeline.release("hidden");
+		document.addEventListener("visibilitychange", onVisibility);
 		return () => {
+			unsubscribe();
+			timeline.pause();
+			document.removeEventListener("visibilitychange", onVisibility);
 			cancelled = true;
 			clearTimeout(settle);
 			layout?.kill();
@@ -460,6 +484,72 @@ export function NetworkDemo() {
 					})}
 				</ul>
 			</div>
+
+			<section aria-label="Heure simulée" className="flex flex-col gap-4">
+				<div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+					<p className="text-h4 tabular-nums">{formatTime(simulatedSecond)}</p>
+					<p className="font-mono text-meta text-fg-secondary">
+						{activePeriod(simulatedSecond).name}
+					</p>
+				</div>
+				<label className="flex flex-col gap-2">
+					<span className="sr-only">Heure simulée sur 24 heures</span>
+					<input
+						type="range"
+						min={0}
+						max={DAY_SECONDS - 60}
+						step={60}
+						value={simulatedSecond - (simulatedSecond % 60)}
+						aria-valuetext={formatTime(simulatedSecond)}
+						onChange={(e) => timeline.seek(Number(e.target.value))}
+						onPointerDown={holdDrag}
+						onPointerUp={releaseDrag}
+						onPointerCancel={releaseDrag}
+						onBlur={releaseDrag}
+						className="h-(--size-control-sm) w-full accent-fg"
+					/>
+				</label>
+				<div className="flex flex-wrap items-center gap-3">
+					<Button type="button" variant="secondary" size="sm" onClick={timeline.toggle}>
+						{clock.playing ? (
+							<Pause strokeWidth={1.5} aria-hidden="true" />
+						) : (
+							<Play strokeWidth={1.5} aria-hidden="true" />
+						)}
+						{clock.playing ? "Mettre en pause" : "Lire"}
+					</Button>
+					<ul className="flex flex-wrap gap-2" aria-label="Vitesse">
+						{SPEEDS.map((speed) => (
+							<li key={speed}>
+								<Button
+									type="button"
+									variant="secondary"
+									size="sm"
+									aria-pressed={clock.speed === speed}
+									onClick={() => timeline.setSpeed(speed)}
+									className="font-mono aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-fg-inverse"
+								>
+									×{speed}
+								</Button>
+							</li>
+						))}
+					</ul>
+					<ul className="flex flex-wrap gap-2" aria-label="Aller à l'heure">
+						{TIME_JUMPS.map(({ label, second }) => (
+							<li key={label}>
+								<Button
+									type="button"
+									variant="secondary"
+									size="sm"
+									onClick={() => timeline.seek(second)}
+								>
+									{label} {formatTime(second)}
+								</Button>
+							</li>
+						))}
+					</ul>
+				</div>
+			</section>
 
 			<div className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-meta-sm text-fg-secondary">
 				<ul className="contents" aria-label="Couleur des routeurs selon leur AS">

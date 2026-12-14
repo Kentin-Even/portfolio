@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type Graph from "graphology";
 import { afterEach, expect, test, vi } from "vitest";
@@ -129,4 +129,47 @@ test.each([false, true])("éventail Sigma et panne de l’AP (compact : %s)", as
 	expectLinks("dark:", []);
 	expect(screen.getByText("Liens indisponibles : aucun")).toBeInTheDocument();
 	expect(x("pc 1")).toBe(initial);
+});
+
+test("timeline : sauts et curseur sans lecture, puis lecture ×60 et pause", async () => {
+	vi.stubGlobal("matchMedia", () => ({
+		matches: false,
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+	}));
+	theme = "light:";
+	stubTokens();
+	const previous = display;
+	render(<NetworkDemo />);
+	await waitFor(() => expect(display).not.toBe(previous));
+	const time = () => screen.getByText(/^\d\d:\d\d$/).textContent;
+	const slider = screen.getByRole("slider", { name: /Heure simulée/ });
+	expect(time()).toBe("20:30");
+	expect(screen.getByText("Heure pleine")).toBeInTheDocument();
+	fireEvent.click(screen.getByRole("button", { name: "Nuit 03:00" }));
+	expect(time()).toBe("03:00");
+	expect(screen.getByText("Veille nocturne")).toBeInTheDocument();
+	expect(slider).toHaveValue(String(3 * 3600));
+	// Le graphe suit l'heure : plus de saturation à 3 h.
+	expect(screen.getByText("Liens saturés : aucun")).toBeInTheDocument();
+	expect(display.getEdgeAttribute("box", "living room tv", "color")).not.toBe("light:danger");
+	fireEvent.change(slider, { target: { value: String(7 * 3600) } });
+	expect(time()).toBe("07:00");
+	expect(screen.getByRole("button", { name: "Lire" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "×60" })).toHaveAttribute("aria-pressed", "true");
+
+	vi.useFakeTimers();
+	try {
+		fireEvent.click(screen.getByRole("button", { name: "Lire" }));
+		act(() => vi.advanceTimersByTime(2000));
+		expect(time()).toBe("07:02");
+		fireEvent.click(screen.getByRole("button", { name: "×360" }));
+		act(() => vi.advanceTimersByTime(1000));
+		expect(time()).toBe("07:08");
+		fireEvent.click(screen.getByRole("button", { name: "Mettre en pause" }));
+		act(() => vi.advanceTimersByTime(5000));
+		expect(time()).toBe("07:08");
+	} finally {
+		vi.useRealTimers();
+	}
 });
