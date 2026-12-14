@@ -176,7 +176,8 @@ test("boucle d'animation : en lecture seulement, aucune boucle résiduelle aprè
 		dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
 	});
 	await expect(page.getByRole("button", { name: "Lire" })).toHaveCount(0);
-	expect(await framesDuring(page, 1000)).toBeLessThan(5);
+	// Le DOM part avant le nettoyage de l'effet : quelques images peuvent encore passer, une boucle résiduelle jamais.
+	await expect.poll(() => framesDuring(page, 1000)).toBeLessThan(5);
 	await page.goBack();
 	await page.getByRole("button", { name: /^AP Asus,/ }).waitFor();
 	await page.waitForTimeout(2500);
