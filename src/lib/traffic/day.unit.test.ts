@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { nodes } from "#/content/orion";
 import { activePeriod, DNS_QUERY_ID, DNS_RESPONSE_ID, dayDemands, globalDemand } from "./day";
-import { orionLinks } from "./orion";
+import { orionTrafficLinks } from "./orion";
 import { dayPeriods, INTERNET_DESTINATION, TRANSITION_SECONDS, terminalWeights } from "./schedule";
 import { validateDemands } from "./validate";
 
@@ -68,7 +68,7 @@ test("conserve les totaux par sens, hors DNS", () => {
 });
 
 test("demandes valides, sans équipement de transit, avec un flux DNS identifiable", () => {
-	const ids = new Set(orionLinks.flatMap((l) => [l.source, l.target]));
+	const ids = new Set(orionTrafficLinks.flatMap((l) => [l.source, l.target]));
 	const demands = dayDemands(20.5 * H, SEED);
 	expect(() => validateDemands(demands, ids)).not.toThrow();
 	const transit = new Set(

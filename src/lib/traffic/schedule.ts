@@ -1,9 +1,10 @@
 // Journée type Orion (V1) : courbe collective et poids fixes, sans profil par appareil.
 // Débits en Mb/s, demandés avant toute limitation de capacité ; le flux DNS n'est pas compté ici.
 import { ROOT } from "#/content/orion";
+import { WEB } from "./orion";
 
 /** Destination logique des demandes Internet globales. */
-export const INTERNET_DESTINATION = "internet";
+export const INTERNET_DESTINATION = WEB;
 /** Résolveur visé par le flux DNS : le nœud DNS Google existant. */
 export const DNS_SERVER = ROOT;
 
