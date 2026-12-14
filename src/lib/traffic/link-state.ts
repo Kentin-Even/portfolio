@@ -3,7 +3,7 @@ import { ROOT } from "#/content/orion";
 import { trace } from "#/lib/network";
 import { dayDemands } from "./day";
 import { propagate, type TrafficFrame } from "./engine";
-import { orionLinks, orionSource, orionTrafficLinks } from "./orion";
+import { orionLinks, orionTrafficLinks, WEB } from "./orion";
 
 /** Graine de la démo : constante, pour qu'une même seconde donne toujours le même réseau. */
 export const DEMO_SEED = 2026;
@@ -30,6 +30,8 @@ export function linkState(utilization: number, available: boolean): LinkState {
 	return "normal";
 }
 
+const trafficPairs = orionTrafficLinks.map((l) => [l.source, l.target] as const);
+
 /** Trafic du réseau Orion à une seconde simulée, nœuds en panne retirés. */
 export function orionFrame(
 	simulatedSecond: number,
@@ -47,13 +49,17 @@ export function orionFrame(
 
 /**
  * État de chaque lien affiché, par identifiant `source->target` (le lien logique vers Internet est ignoré).
- * Indisponible : une extrémité en panne ou sans chemin jusqu'au DNS.
+ * Indisponible : une extrémité en panne ou sans chemin ni vers le DNS ni vers Internet
+ * (une panne du DNS seule ne rend pas indisponibles les liens qui portent encore le trafic Internet).
  */
 export function orionLinkStates(
 	frame: TrafficFrame,
 	down: ReadonlySet<string>,
 ): Map<string, LinkState> {
-	const reachable = trace(orionSource.links, down, ROOT);
+	const reachable = new Set([
+		...trace(trafficPairs, down, ROOT).keys(),
+		...trace(trafficPairs, down, WEB).keys(),
+	]);
 	const utilization = new Map(frame.links.map((l) => [l.linkId, l.utilization]));
 	return new Map(
 		orionLinks.map((l) => [

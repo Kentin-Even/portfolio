@@ -146,3 +146,28 @@ test("une même entrée produit le même instantané", () => {
 test("refuse une entrée invalide", () => {
 	expect(() => run([demand("x", "pc 1", "inconnu", 1)])).toThrow(/extrémité absente/);
 });
+
+test("route de secours : un saut en panne est contourné, une couche entière coupe le flux", () => {
+	const dns = [demand("dns", "pc 1", ROOT, 1)];
+	const hops = (down: string[]) => run(dns, down).demands[0].path.map((h) => h.linkId);
+	expect(hops([])).toContain("hop-8-0->hop-7-0");
+	const backup = run(dns, ["hop-8-0"]).demands[0];
+	expect(backup.deliveredMbps).toBe(1);
+	expect(backup.path.map((h) => h.linkId)).toContain("hop-8-1->hop-7-0");
+	expect(run(dns, ["hop-8-0", "hop-8-1"]).demands[0]).toMatchObject({
+		deliveredMbps: 0,
+		path: [],
+	});
+});
+
+test("chemins mémoïsés par ensemble de pannes, recalculés quand il change", () => {
+	const path = (down: string[]) => run(home, down).demands[0].path;
+	const initial = path([]);
+	// Même disponibilité (ordre d'insertion indifférent) : chemin réutilisé tel quel.
+	expect(path([])).toBe(initial);
+	expect(run(home, ["hue", "ap"]).demands[0].path).toBe(run(home, ["ap", "hue"]).demands[0].path);
+	expect(path(["ap"])).toEqual([]);
+	// Restauration : nouveau calcul, même résultat qu'avant la panne.
+	expect(path([])).not.toBe(initial);
+	expect(path([])).toEqual(initial);
+});

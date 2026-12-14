@@ -74,6 +74,31 @@ function route(adjacent: ReadonlyMap<string, Edge[]>, { from, to }: TrafficDeman
 	return path;
 }
 
+type Routes = { down: string; adjacent: Map<string, Edge[]>; paths: Map<string, readonly Hop[]> };
+// Chemins mémoïsés par topologie (référence du tableau `links`) et par ensemble `down` : ils ne sont
+// recalculés qu'au changement de topologie ou de disponibilité, jamais à chaque seconde ou image.
+// shortcut: un tableau de liens muté sur place garde ses anciens chemins, en passer un nouveau si la topologie change.
+const routeCache = new WeakMap<readonly NetworkLink[], Routes>();
+
+function routesFor(links: readonly NetworkLink[], down: ReadonlySet<string>) {
+	const downKey = [...down].sort().join("\n");
+	let cached = routeCache.get(links);
+	if (cached?.down !== downKey) {
+		cached = { down: downKey, adjacent: adjacency(links, down), paths: new Map() };
+		routeCache.set(links, cached);
+	}
+	const { adjacent, paths } = cached;
+	return (demand: TrafficDemand) => {
+		const k = `${demand.from}\n${demand.to}`;
+		let path = paths.get(k);
+		if (!path) {
+			path = route(adjacent, demand);
+			paths.set(k, path);
+		}
+		return path;
+	};
+}
+
 const key = ({ linkId, direction }: Hop) => `${direction}:${linkId}`;
 
 /**
@@ -83,14 +108,14 @@ const key = ({ linkId, direction }: Hop) => `${direction}:${linkId}`;
  */
 export function propagate(input: SimulationInput): TrafficFrame {
 	validateSimulationInput(input);
-	const adjacent = adjacency(input.links, input.down);
+	const pathOf = routesFor(input.links, input.down);
 	const capacity = new Map<string, number>();
 	for (const l of input.links) {
 		capacity.set(`down:${l.id}`, l.downloadCapacityMbps);
 		capacity.set(`up:${l.id}`, l.uploadCapacityMbps);
 	}
 
-	const routed = input.demands.map((d) => ({ demand: d, path: route(adjacent, d) }));
+	const routed = input.demands.map((d) => ({ demand: d, path: pathOf(d) }));
 	const requested = new Map<string, number>();
 	for (const { demand, path } of routed) {
 		for (const hop of path)

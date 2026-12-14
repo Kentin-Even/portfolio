@@ -189,3 +189,48 @@ test("timeline : sauts et curseur sans lecture, puis lecture ×60 et pause", asy
 		vi.useRealTimers();
 	}
 });
+
+test("panne et restauration au clavier, en pause : recalcul immédiat sans boucle d'animation", async () => {
+	vi.stubGlobal("matchMedia", () => ({
+		matches: false,
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+	}));
+	theme = "light:";
+	stubTokens();
+	const raf = vi.fn(() => 1);
+	vi.stubGlobal("requestAnimationFrame", raf);
+	const previous = display;
+	render(<NetworkDemo />);
+	await waitFor(() => expect(display).not.toBe(previous));
+	const user = userEvent.setup();
+	const time = () => screen.getByText(/^\d\d:\d\d$/).textContent;
+	expect(screen.getByRole("button", { name: "Lire" })).toBeInTheDocument();
+
+	screen.getByRole("button", { name: /^AP Asus/ }).focus();
+	await user.keyboard("{Enter}");
+	// Le bouton de panne est atteignable à la tabulation depuis l'équipement sélectionné.
+	const tabTo = async (name: string) => {
+		for (let i = 0; i < 60 && document.activeElement?.textContent !== name; i++) await user.tab();
+		expect(document.activeElement).toHaveTextContent(name);
+	};
+	await tabTo("Simuler une panne : AP Asus");
+	await user.keyboard("{Enter}");
+	// Recalcul immédiat sans avancer le temps : PC isolés, TV toujours servie, texte en plus de la couleur.
+	expect(time()).toBe("20:30");
+	expectLinks("light:", ["ap"]);
+	expect(screen.getByRole("button", { name: /^PC, hors ligne$/ })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: /^PC 2, hors ligne$/ })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: /^TV, en ligne$/ })).toBeInTheDocument();
+	expect(
+		screen.getByText("1 en panne, 2 hors ligne en conséquence : PC, PC 2."),
+	).toBeInTheDocument();
+	expect(display.getEdgeAttribute("box", "living room tv", "color")).not.toBe("light:line");
+
+	expect(document.activeElement).toHaveTextContent("Rétablir AP Asus");
+	await user.keyboard("{Enter}");
+	expect(time()).toBe("20:30");
+	expectLinks("light:", []);
+	expect(screen.getByText("Tous les équipements sont en ligne.")).toBeInTheDocument();
+	expect(raf).not.toHaveBeenCalled();
+});

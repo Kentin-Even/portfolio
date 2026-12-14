@@ -1,4 +1,6 @@
 import { expect, test } from "vitest";
+import { ROOT } from "#/content/orion";
+import { DNS_QUERY_ID } from "./day";
 import {
 	LOAD_THRESHOLDS,
 	linkState,
@@ -49,4 +51,37 @@ test("panne de la box : tout l'aval devient indisponible, la route reste opérat
 		const touchesHome = l.id === "olt->box" || l.source === "box" || l.source === "ap";
 		expect(states.get(l.id) === "down").toBe(touchesHome);
 	}
+});
+
+const delivered = (down: string[], id: string) =>
+	orionFrame(SNAPSHOT_SECOND, new Set(down)).demands.find((d) => d.id === id)?.deliveredMbps ?? 0;
+const boxDownload = (down: string[]) =>
+	orionFrame(SNAPSHOT_SECOND, new Set(down)).links.find((l) => l.linkId === "olt->box")
+		?.downloadMbps ?? 0;
+
+test("couper l'AP retire les deux PC, laisse la TV active et réduit le débit de la box", () => {
+	for (const id of ["pc 1:download", "pc 1:upload", "pc 2:download", "pc 2:upload"]) {
+		expect(delivered([], id)).toBeGreaterThan(0);
+		expect(delivered(["ap"], id)).toBe(0);
+	}
+	expect(delivered(["ap"], "living room tv:download")).toBe(
+		delivered([], "living room tv:download"),
+	);
+	expect(delivered(["ap"], "living room tv:download")).toBeGreaterThan(0);
+	expect(boxDownload(["ap"])).toBeLessThan(boxDownload([]));
+	expect(boxDownload(["ap"])).toBeGreaterThan(0);
+});
+
+test("rétablir à heure fixe restitue exactement l'état initial", () => {
+	const initial = orionFrame(SNAPSHOT_SECOND, new Set());
+	orionFrame(SNAPSHOT_SECOND, new Set(["ap"]));
+	expect(orionFrame(SNAPSHOT_SECOND, new Set())).toEqual(initial);
+});
+
+test("panne DNS seule : le flux DNS tombe, le trafic Internet et ses liens restent", () => {
+	expect(delivered([ROOT], DNS_QUERY_ID)).toBe(0);
+	expect(delivered([ROOT], "pc 1:download")).toBe(delivered([], "pc 1:download"));
+	const states = orionLinkStates(orionFrame(SNAPSHOT_SECOND, new Set([ROOT])), new Set([ROOT]));
+	for (const l of orionLinks)
+		expect(states.get(l.id) === "down").toBe(l.source === ROOT || l.target === ROOT);
 });
