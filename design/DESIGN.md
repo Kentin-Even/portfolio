@@ -312,6 +312,22 @@ Les projets réels sont souvent confidentiels : chaque visuel est une **représe
   2. **Capture d'une démo reconstituée** : fournie en deux versions (light, dark) ou sur fond neutre, AVIF avec repli WebP, `width`/`height` explicites, `loading="lazy"` sauf le premier visuel, `alt` rédigé dans la langue active.
 - MUST NOT : mockup d'appareil (ordinateur, téléphone), ombre portée, inclinaison 3D, filtre de couleur.
 
+#### Exception : graphe de trafic Orion
+Limitée au graphe Sigma de la démo Orion (`src/components/network-demo.tsx`), où la couleur d'un lien porte une donnée : la pression sur sa capacité (utilisation), jamais le débit brut. Seuils dans `src/lib/traffic/link-state.ts`, inclusifs à gauche.
+
+| État | Condition (priorité dans cet ordre) | Token |
+|---|---|---|
+| Indisponible | Une extrémité en panne ou sans chemin opérationnel | `line` |
+| Normal, y compris au repos | Utilisation < 70 % | `line-strong` |
+| Forte charge | 70 % à < 95 % | `accent` |
+| Saturation imminente ou atteinte | ≥ 95 % | `danger` |
+
+- MAY : plusieurs liens `accent` ou `danger` simultanés, par dérogation au principe 2 et à la règle « un seul chemin actif » ci-dessus. *Pourquoi : ici `accent` signale un état mesuré, pas une action ; le limiter à un lien mentirait sur le réseau.*
+- MUST : un résumé textuel hors graphe liste les liens chargés, saturés et indisponibles, sans `aria-live` (il suit le temps simulé). *Pourquoi : la couleur n'est jamais le seul indice, et `danger` reste proche d'ember.*
+- MUST : épaisseur identique pour tous les liens, quels que soient charge, débit, survol ou sélection ; trait plein pour le filaire, tirets courts pour le Wi-Fi uniquement (seule dérogation au « pas de `dashed` » du §5), jamais de tirets pour signaler une panne ou une charge.
+- MUST NOT : chiffre (débit, pourcentage) sur un lien, même au survol, à la sélection ou en pause ; recolorer un lien parce qu'il est sélectionné. Le chemin sélectionné se signale par un contour `focus` sur ses nœuds et la liste textuelle du trajet.
+- MUST : légende compacte (support, couleurs de charge, sens des particules, liaisons supposées du traceroute) ; les nœuds gardent leur couleur d'AS.
+
 ---
 
 ## 8. Composants
@@ -562,7 +578,7 @@ Non vérifié automatiquement : le rendu réel de Bricolage Grotesque en `text-d
 **Couleur et thème**
 - [ ] Sans `data-theme`, la page suit `prefers-color-scheme` ; avec `data-theme="light|dark"`, elle l'ignore.
 - [ ] Aucun flash de thème au chargement (script inline dans `<head>`).
-- [ ] Au plus un élément `bg-accent` (hors curseur et point du nom) visible dans tout viewport de 1280×720 et 390×844.
+- [ ] Au plus un élément `bg-accent` (hors curseur, point du nom et liens chargés du graphe Orion, §7.2) visible dans tout viewport de 1280×720 et 390×844.
 - [ ] `bg-raised` n'apparaît que sur des cadres média et des blocs de code.
 - [ ] Audit axe-core (ou Lighthouse accessibilité) : 0 erreur de contraste en light et en dark.
 

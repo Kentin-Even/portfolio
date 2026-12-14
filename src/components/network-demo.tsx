@@ -32,6 +32,15 @@ import {
 } from "#/content/orion";
 import { useMountEffect } from "#/hooks/use-mount-effect";
 import { pathToRoot, trace } from "#/lib/network";
+import {
+	type LinkState,
+	LOAD_THRESHOLDS,
+	linkTone,
+	orionFrame,
+	orionLinkStates,
+	SNAPSHOT_SECOND,
+} from "#/lib/traffic/link-state";
+import { orionLinks } from "#/lib/traffic/orion";
 import { cn } from "#/lib/utils";
 
 const icons: Record<Kind, LucideIcon> = {
@@ -70,7 +79,27 @@ const asStyles: { as: number | null; label: string; tone: string; fill: string }
 	{ as: 15169, label: "AS15169, Google", tone: "success", fill: "fill-success" },
 	{ as: null, label: "AS inconnu", tone: "line-strong", fill: "fill-line-strong" },
 ];
-const layer2 = new Set(["olt", "collecte"]);
+const percent = (ratio: number) => `${Math.round(ratio * 100)} %`;
+const loadLegend: { state: LinkState; label: string }[] = [
+	{ state: "normal", label: `Normal : moins de ${percent(LOAD_THRESHOLDS.high)} de la capacité` },
+	{
+		state: "high",
+		label: `Forte charge : de ${percent(LOAD_THRESHOLDS.high)} à moins de ${percent(LOAD_THRESHOLDS.saturated)}`,
+	},
+	{ state: "saturated", label: `Saturation : ${percent(LOAD_THRESHOLDS.saturated)} et plus` },
+	{ state: "down", label: "Indisponible : aucun chemin opérationnel" },
+];
+const flagged: { state: LinkState; label: string }[] = [
+	{ state: "high", label: "Liens en forte charge" },
+	{ state: "saturated", label: "Liens saturés" },
+	{ state: "down", label: "Liens indisponibles" },
+];
+const fill: Record<LinkState, string> = {
+	down: "fill-line",
+	normal: "fill-line-strong",
+	high: "fill-accent",
+	saturated: "fill-danger",
+};
 
 const byId = new Map(nodes.map((n) => [n.id, n]));
 const allLinks = [...links, ...routeLinks];
@@ -121,31 +150,23 @@ function positionNetwork(simulation: Graph, display: Graph, compact: boolean) {
 	);
 }
 
-type View = { selected: string | null; down: ReadonlySet<string> };
+type View = { selected: string | null; down: ReadonlySet<string>; second: number };
 
 /** Repeint le graphe Sigma pour une vue donnée ; WebGL ne lit pas les variables CSS, on lit donc les tokens. */
-function paint(graph: Graph, container: HTMLElement, { selected, down }: View) {
-	const parent = trace(allLinks, down, ROOT);
-	const path = selected ? pathToRoot(parent, selected) : [];
-	const ok = (id: string) => !down.has(id) && parent.has(id);
+function paint(graph: Graph, container: HTMLElement, { selected, down, second }: View) {
+	const path = new Set(selected ? pathToRoot(trace(allLinks, down, ROOT), selected) : []);
+	const states = orionLinkStates(orionFrame(second, down), down);
 	const css = getComputedStyle(container);
 	const token = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
-	graph.forEachEdge((edge, attrs, a, b) => {
-		const onPath =
-			(path.includes(a) && parent.get(a) === b) || (path.includes(b) && parent.get(b) === a);
-		// La couche 2 box → BNG reste en trait faible : on suppose son trajet, on ne le voit pas.
-		const tone = onPath
-			? "accent"
-			: ok(a) && ok(b) && !layer2.has(a) && !layer2.has(b)
-				? "line-strong"
-				: "line";
-		const color = token(tone);
+	// La couleur ne dit que l'état du lien : ni la sélection ni la charge ne touchent l'épaisseur ou les tirets.
+	graph.forEachEdge((edge, attrs) => {
+		const color = token(linkTone[states.get(attrs.linkId) ?? "down"]);
 		graph.mergeEdgeAttributes(edge, {
 			color,
 			gapColor: attrs.medium === "wifi" ? "transparent" : color,
-			size: onPath ? 2 : 1.5,
 		});
 	});
+	const ring = Number.parseFloat(css.getPropertyValue("--border-thick"));
 	const labelStyle = {
 		labelColor: token("fg-secondary"),
 		labelFont: css.getPropertyValue("--font-mono").trim(),
@@ -155,12 +176,22 @@ function paint(graph: Graph, container: HTMLElement, { selected, down }: View) {
 	};
 	graph.forEachNode((id) => {
 		// Un saut garde la couleur de son AS même sur le chemin actif : les liaisons suffisent à le montrer.
-		graph.mergeNodeAttributes(id, { ...labelStyle, color: token(hopTones.get(id) ?? "line") });
+		// Le chemin sélectionné se lit au contour `focus` de ses nœuds, comme les boutons HTML.
+		graph.mergeNodeAttributes(id, {
+			...labelStyle,
+			color: token(hopTones.get(id) ?? "line"),
+			backdropVisibility: path.has(id) ? "visible" : "hidden",
+			backdropBorderColor: token("focus"),
+			backdropBorderWidth: ring,
+			backdropPadding: ring,
+		});
 	});
 }
 
 export function NetworkDemo() {
 	const [selected, setSelected] = useState<string | null>(null);
+	// Seconde simulée affichée : seule entrée temporelle du trafic, que la timeline fera varier.
+	const [simulatedSecond] = useState(SNAPSHOT_SECOND);
 	const [down, setDown] = useState<ReadonlySet<string>>(new Set());
 	const [query, setQuery] = useState("");
 	const [category, setCategory] = useState<Category | null>(null);
@@ -168,12 +199,20 @@ export function NetworkDemo() {
 	const items = useRef(new Map<string, HTMLLIElement>());
 	const graph = useRef<Graph | null>(null);
 	// Copie de la vue pour les rappels Sigma et thème, qui vivent hors du rendu React.
-	const view = useRef<View>({ selected, down });
+	const view = useRef<View>({ selected, down, second: simulatedSecond });
 
 	const parent = useMemo(() => trace(allLinks, down, ROOT), [down]);
 	const status = (id: string): Status =>
 		down.has(id) ? "failed" : parent.has(id) ? "ok" : "offline";
 	const path = selected ? pathToRoot(parent, selected) : [];
+	const states = useMemo(
+		() => orionLinkStates(orionFrame(simulatedSecond, down), down),
+		[simulatedSecond, down],
+	);
+	const linksIn = (state: LinkState) =>
+		orionLinks
+			.filter((l) => states.get(l.id) === state)
+			.map((l) => `${labelOf(l.source)} – ${labelOf(l.target)}`);
 
 	const q = query.trim().toLowerCase();
 	const filtering = q !== "" || category !== null;
@@ -195,11 +234,11 @@ export function NetworkDemo() {
 		view.current = next;
 		repaint();
 	};
-	const select = (id: string | null) => update({ selected: id, down });
+	const select = (id: string | null) => update({ ...view.current, selected: id });
 	const toggleDown = (id: string) => {
 		const next = new Set(down);
 		if (!next.delete(id)) next.add(id);
-		update({ selected, down: next });
+		update({ ...view.current, down: next });
 	};
 
 	// Sigma (WebGL) dessine les liaisons ; les boutons HTML restent au-dessus pour les icônes et l'accessibilité.
@@ -217,7 +256,9 @@ export function NetworkDemo() {
 				displaySize: roleSize[n.role],
 				label: n.tag,
 			});
-		for (const [a, b, medium = "wired"] of allLinks) g.addEdge(a, b, { medium });
+		// Épaisseur unique pour tous les liens, quels que soient l'état, la charge ou la sélection.
+		for (const l of orionLinks)
+			g.addEdge(l.source, l.target, { medium: l.medium, linkId: l.id, size: 1.5 });
 		const simulation = g.copy();
 		const compact = matchMedia("(width < 48rem)");
 		const position = () => positionNetwork(simulation, g, compact.matches);
@@ -266,8 +307,14 @@ export function NetworkDemo() {
 							labelSize: { attribute: "labelSize" },
 							labelVisibility: "visible",
 							labelPosition: "above",
-							// Aucun effet au survol : on retire le halo blanc et le passage au premier plan de Sigma.
-							backdropVisibility: "hidden",
+							// Aucun effet au survol : le halo ne sert qu'au contour du chemin sélectionné (paint).
+							backdropVisibility: { attribute: "backdropVisibility" },
+							backdropColor: "transparent",
+							backdropShadowBlur: 0,
+							backdropBorderColor: { attribute: "backdropBorderColor" },
+							backdropBorderWidth: { attribute: "backdropBorderWidth" },
+							backdropPadding: { attribute: "backdropPadding" },
+							backdropArea: "node",
 							depth: "nodes",
 						},
 					},
@@ -363,6 +410,7 @@ export function NetworkDemo() {
 					{nodes.map((n) => {
 						const s = status(n.id);
 						const isSelected = n.id === selected;
+						const onPath = path.includes(n.id);
 						const dim = filtering && !matches(n);
 						const Icon = s === "failed" ? CircleAlert : icons[n.kind];
 						return (
@@ -385,6 +433,7 @@ export function NetworkDemo() {
 									<span
 										className={cn(
 											"flex size-(--size-control-sm) items-center justify-center rounded-full border bg-canvas transition-colors duration-(--duration-fast) ease-out",
+											onPath && "outline-2 outline-offset-2 outline-focus",
 											isSelected
 												? "border-inverse bg-inverse text-fg-inverse"
 												: s === "failed"
@@ -423,9 +472,34 @@ export function NetworkDemo() {
 						</li>
 					))}
 				</ul>
+				<ul className="contents" aria-label="Couleur des liens selon leur charge">
+					{loadLegend.map(({ state, label }) => (
+						<li key={state} className="flex items-center gap-2">
+							<svg viewBox="0 0 12 4" aria-hidden="true" className={cn("h-1 w-3", fill[state])}>
+								<rect width="12" height="4" />
+							</svg>
+							{label}
+						</li>
+					))}
+				</ul>
 				<p>Trait plein : filaire · Tirets : Wi-Fi</p>
+				<p>Particules : sens du trafic, vers l'appareil en réception, vers Internet en envoi</p>
+				<p>« ? » : équipement et liaisons supposés, invisibles au traceroute</p>
+				<p>Contour : équipements du chemin sélectionné</p>
 				<p>Taille : importance du routeur, de l'OLT (petit) au backbone (gros)</p>
 			</div>
+
+			{/* Pas d'aria-live : ce résumé suivra la timeline et ne doit pas être annoncé à chaque seconde. */}
+			<ul className="flex flex-col gap-1 text-body" aria-label="État des liens">
+				{flagged.map(({ state, label }) => {
+					const list = linksIn(state);
+					return (
+						<li key={state}>
+							{label} : {list.length ? list.join(", ") : "aucun"}
+						</li>
+					);
+				})}
+			</ul>
 
 			<p aria-live="polite" className="text-body">
 				{down.size === 0
@@ -490,7 +564,7 @@ export function NetworkDemo() {
 							type="button"
 							variant="secondary"
 							size="sm"
-							onClick={() => update({ selected, down: new Set() })}
+							onClick={() => update({ ...view.current, down: new Set() })}
 						>
 							Rétablir le réseau
 						</Button>
