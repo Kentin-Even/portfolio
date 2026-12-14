@@ -72,17 +72,17 @@ export const nodes: NetNode[] = [
 	{ id: "pc 2", label: "PC 2", kind: "pc", category: "reseau", x: column(1), y: 93 },
 ];
 
-// Tout sur la box sauf le PC fixe (sur l'AP). La box → DNS est dans routeLinks.
+// Les deux PC passent par l'AP. La route box → DNS est filaire par défaut.
 export const links: Link[] = [
-	["box", "ap"],
-	["ap", "pc 1"],
-	["ap", "pc 2"],
-	["box", "living room tv"],
-	["box", "iphone 1"],
-	["box", "macbook air"],
-	["box", "printer"],
-	["box", "hue"],
-	["box", "camera"],
+	["box", "ap", "wired"],
+	["ap", "pc 1", "wired"],
+	["ap", "pc 2", "wired"],
+	["box", "living room tv", "wifi"],
+	["box", "iphone 1", "wifi"],
+	["box", "macbook air", "wifi"],
+	["box", "printer", "wifi"],
+	["box", "hue", "wired"],
+	["box", "camera", "wifi"],
 ];
 
 /**

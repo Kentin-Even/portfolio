@@ -1,4 +1,4 @@
-export type Link = readonly [string, string];
+export type Link = readonly [from: string, to: string, medium?: "wired" | "wifi"];
 
 /**
  * Parcours en largeur depuis la racine, sans traverser les nœuds en panne.

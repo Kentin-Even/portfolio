@@ -103,3 +103,12 @@ html.has-cursor * {
 		transform: none;
 	}
 }
+
+/* Message de Sigma « Ctrl/⌘ + molette » : tokens à la place de ses couleurs en dur, au-dessus des boutons du graphe. */
+.sigma-gesture-hint {
+	z-index: 1;
+	background: color-mix(in oklab, var(--color-inverse) 70%, transparent);
+	color: var(--color-fg-inverse);
+	font-family: var(--font-mono);
+	font-size: var(--text-meta);
+}

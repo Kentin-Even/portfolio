@@ -83,15 +83,15 @@ const neighbors = (id: string) =>
 	allLinks.flatMap(([a, b]) => (a === id ? [b] : b === id ? [a] : []));
 // Décalages par rapport à la box, Y vers le bas. Le PC prolonge la branche de l’AP.
 const fan = new Map<string, readonly [dx: number, dy: number, compactDy: number]>([
-	["ap", [-150, 0, 42]],
-	["pc 1", [-225, 80, 124]],
-	["pc 2", [-170, 80, 124]],
-	["living room tv", [-110, 80, 210]],
-	["hue", [-60, 110, 144]],
-	["camera", [0, 130, 160]],
-	["iphone 1", [60, 125, 100]],
-	["macbook air", [110, 100, 170]],
-	["printer", [150, 70, 86]],
+	["ap", [-150, 0, 0]],
+	["pc 1", [-225, 80, 80]],
+	["pc 2", [-170, 80, 125]],
+	["living room tv", [-110, 80, 80]],
+	["hue", [-60, 110, 140]],
+	["camera", [0, 130, 185]],
+	["iphone 1", [60, 125, 145]],
+	["macbook air", [110, 100, 100]],
+	["printer", [150, 70, 50]],
 ]);
 const place = (n: NetNode): CSSProperties => {
 	const offset = fan.get(n.id);
@@ -113,7 +113,7 @@ function positionNetwork(simulation: Graph, display: Graph, compact: boolean) {
 			const [dx, dy, compactDy] = offset;
 			return {
 				...attrs,
-				x: box.x + dx * (compact ? 0.5 : 1),
+				x: box.x + dx,
 				y: box.y - (compact ? compactDy : dy),
 			};
 		},
@@ -130,7 +130,7 @@ function paint(graph: Graph, container: HTMLElement, { selected, down }: View) {
 	const ok = (id: string) => !down.has(id) && parent.has(id);
 	const css = getComputedStyle(container);
 	const token = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
-	graph.forEachEdge((edge, _attrs, a, b) => {
+	graph.forEachEdge((edge, attrs, a, b) => {
 		const onPath =
 			(path.includes(a) && parent.get(a) === b) || (path.includes(b) && parent.get(b) === a);
 		// La couche 2 box → BNG reste en trait faible : on suppose son trajet, on ne le voit pas.
@@ -139,7 +139,12 @@ function paint(graph: Graph, container: HTMLElement, { selected, down }: View) {
 			: ok(a) && ok(b) && !layer2.has(a) && !layer2.has(b)
 				? "line-strong"
 				: "line";
-		graph.mergeEdgeAttributes(edge, { color: token(tone), size: onPath ? 2 : 1.5 });
+		const color = token(tone);
+		graph.mergeEdgeAttributes(edge, {
+			color,
+			gapColor: attrs.medium === "wifi" ? "transparent" : color,
+			size: onPath ? 2 : 1.5,
+		});
 	});
 	const labelStyle = {
 		labelColor: token("fg-secondary"),
@@ -212,7 +217,7 @@ export function NetworkDemo() {
 				displaySize: roleSize[n.role],
 				label: n.tag,
 			});
-		for (const [a, b] of allLinks) g.addEdge(a, b);
+		for (const [a, b, medium = "wired"] of allLinks) g.addEdge(a, b, { medium });
 		const simulation = g.copy();
 		const compact = matchMedia("(width < 48rem)");
 		const position = () => positionNetwork(simulation, g, compact.matches);
@@ -226,13 +231,32 @@ export function NetworkDemo() {
 		// Import dynamique : Sigma touche à WebGL et le layout à un Web Worker, absents pendant le rendu serveur.
 		Promise.all([
 			import("sigma"),
+			import("sigma/rendering"),
 			import("graphology-layout-forceatlas2"),
 			import("graphology-layout-forceatlas2/worker"),
 		]).then(
-			([{ default: Sigma, DEFAULT_STYLES }, { default: forceAtlas2 }, { default: FA2Layout }]) => {
+			([
+				{ default: Sigma, DEFAULT_STYLES },
+				{ layerDashed },
+				{ default: forceAtlas2 },
+				{ default: FA2Layout },
+			]) => {
 				if (cancelled) return;
 				const sigma = new Sigma(g, container, {
+					primitives: {
+						edges: {
+							layers: [
+								layerDashed({
+									dashSize: { value: 3, mode: "relative" },
+									gapSize: { value: 2, mode: "relative" },
+									gapColor: { attribute: "gapColor" },
+								}),
+							],
+							variables: { gapColor: { type: "color", default: "transparent" } },
+						},
+					},
 					styles: {
+						edges: { ...DEFAULT_STYLES.edges, gapColor: { attribute: "gapColor" } },
 						nodes: {
 							...DEFAULT_STYLES.nodes,
 							// size sert au layout (rayon du bouton HTML pour l'anti-chevauchement) ; displaySize à l'écran.
@@ -247,7 +271,14 @@ export function NetworkDemo() {
 							depth: "nodes",
 						},
 					},
-					settings: { stagePadding: 40 },
+					settings: {
+						stagePadding: 40,
+						// La molette fait défiler la page ; zoomer demande Ctrl (Windows) ou ⌘ (Mac), Sigma affiche le message.
+						gestureTarget: "shared",
+						sharedGestureWheelMessage: "Maintenez Ctrl et utilisez la molette pour zoomer",
+						sharedGestureAppleWheelMessage: "Maintenez ⌘ et utilisez la molette pour zoomer",
+						sharedGestureTouchMessage: "Utilisez deux doigts pour déplacer le graphe",
+					},
 				});
 				sigma.on("afterRender", () => {
 					g.forEachNode((id, attrs) => {
@@ -392,6 +423,7 @@ export function NetworkDemo() {
 						</li>
 					))}
 				</ul>
+				<p>Trait plein : filaire · Tirets : Wi-Fi</p>
 				<p>Taille : importance du routeur, de l'OLT (petit) au backbone (gros)</p>
 			</div>
 

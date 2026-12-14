@@ -17,6 +17,7 @@ vi.mock("sigma", () => ({
 		kill() {}
 	},
 }));
+vi.mock("sigma/rendering", () => ({ layerDashed: vi.fn() }));
 vi.mock("graphology-layout-forceatlas2/worker", () => ({
 	default: class {
 		constructor(graph: Graph) {
@@ -49,29 +50,40 @@ test.each([false, true])("éventail Sigma et panne de l’AP (compact : %s)", as
 	for (const { id } of routeNodes) {
 		expect(display.getNodeAttributes(id)).toMatchObject({ x: 12, y: 34 });
 	}
-	for (const [parent, child] of links) {
-		expect(display.getNodeAttribute(child, "y")).toBeLessThan(
-			display.getNodeAttribute(parent, "y"),
-		);
-	}
 	const x = (id: string) => display.getNodeAttribute(id, "x");
+	const y = (id: string) => display.getNodeAttribute(id, "y");
+	for (const [parent, child] of links) {
+		if (child === "ap") {
+			expect(y(child)).toBe(y(parent));
+		} else {
+			expect(y(child)).toBeLessThan(y(parent));
+		}
+	}
 	expect(x("pc 1")).toBeLessThan(x("ap"));
 	expect(x("camera")).toBe(x("box"));
 	expect(x("printer")).toBeGreaterThan(x("macbook air"));
 	const user = userEvent.setup();
 	const button = (name: RegExp) => screen.getByRole("button", { name });
 	const ap = button(/^AP Asus/);
-	const pc = button(/^Ordinateur fixe/);
+	const pc = button(/^PC, en ligne$/);
 	const initial = x("pc 1");
 	const edgeSize = () => display.getEdgeAttribute("ap", "pc 1", "size");
+	await user.click(button(/^iPhone, en ligne$/));
+	expect(display.getEdgeAttributes("box", "iphone 1")).toMatchObject({
+		gapColor: "transparent",
+		size: 2,
+	});
 	await user.click(pc);
+	expect(display.getEdgeAttribute("ap", "pc 1", "gapColor")).toBe(
+		display.getEdgeAttribute("ap", "pc 1", "color"),
+	);
 	expect(edgeSize()).toBe(2);
 	await user.click(ap);
 	await user.click(button(/Simuler une panne/));
 	await user.click(pc);
 	expect(screen.getByText("Aucun chemin")).toBeInTheDocument();
 	expect(edgeSize()).toBeLessThan(2);
-	expect(button(/Télévision, en ligne/)).toBeInTheDocument();
+	expect(button(/^TV, en ligne$/)).toBeInTheDocument();
 	await user.click(button(/Rétablir le réseau/));
 	expect(edgeSize()).toBe(2);
 	expect(x("pc 1")).toBe(initial);
