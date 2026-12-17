@@ -102,7 +102,7 @@ const flagged: { state: LinkState; label: string }[] = [
 const fill: Record<LinkState, string> = {
 	down: "fill-line",
 	normal: "fill-line-strong",
-	high: "fill-accent",
+	high: "fill-load-high",
 	saturated: "fill-danger",
 };
 
@@ -156,8 +156,8 @@ function positionNetwork(simulation: Graph, display: Graph, compact: boolean) {
 }
 
 type View = { selected: string | null; down: ReadonlySet<string>; second: number };
-/** Ce que dessinent les particules : débits livrés par lien et style lu dans les tokens. */
-type Particles = { flows: Map<string, Flow>; color: string; radius: number; button: number };
+/** Ce que dessinent les particules : débits livrés par lien et tailles lues dans les tokens ; la couleur est celle du lien. */
+type Particles = { flows: Map<string, Flow>; radius: number; button: number };
 type Projection = {
 	graphToViewport(p: { x: number; y: number }): { x: number; y: number };
 	scaleSize(size: number): number;
@@ -200,7 +200,6 @@ function paint(graph: Graph, container: HTMLElement, { selected, down, second }:
 	});
 	return {
 		flows: new Map(frame.links.map((l) => [l.linkId, l])),
-		color: token("fg"),
 		radius: ring,
 		button: Number.parseFloat(css.getPropertyValue("--size-control-sm")) / 2,
 	};
@@ -214,7 +213,7 @@ function drawParticles(
 	canvas: HTMLCanvasElement,
 	sigma: Projection,
 	graph: Graph,
-	{ flows, color, radius, button }: Particles,
+	{ flows, radius, button }: Particles,
 	travelled: number,
 	reduced: boolean,
 ) {
@@ -229,34 +228,39 @@ function drawParticles(
 	}
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-	ctx.fillStyle = color;
-	ctx.strokeStyle = color;
 	ctx.lineWidth = radius / 2;
-	// Dégagement d'une extrémité : le bouton HTML d'un équipement ou le disque Sigma d'un saut, plus une marge.
+	// Dégagement d'une extrémité : le bouton HTML d'un équipement ou le disque Sigma d'un saut.
+	// Les chevrons fixes, sans fondu, gardent une marge en plus.
 	const clearance = (id: string, attrs: { displaySize?: number }) =>
-		(byId.has(id) ? button : sigma.scaleSize(attrs.displaySize ?? 0)) + 2 * radius;
-	ctx.beginPath();
+		(byId.has(id) ? button : sigma.scaleSize(attrs.displaySize ?? 0)) + (reduced ? 2 * radius : 0);
+	let index = 0;
 	graph.forEachEdge((_edge, attrs, source, target, sourceAttrs, targetAttrs) => {
+		// Nombre d'or : phases bien réparties, stables d'une image à l'autre (ordre des liens fixe).
+		const phase = (index++ * 0.618) % 1;
 		const flow = flows.get(attrs.linkId);
 		if (!flow) return;
+		ctx.fillStyle = attrs.color;
+		ctx.strokeStyle = attrs.color;
 		const from = sigma.graphToViewport(sourceAttrs as { x: number; y: number });
 		const to = sigma.graphToViewport(targetAttrs as { x: number; y: number });
 		const trim = [clearance(source, sourceAttrs), clearance(target, targetAttrs)] as const;
-		for (const p of linkParticles(from, to, flow, reduced ? 0 : travelled, trim)) {
+		for (const p of linkParticles(from, to, flow, reduced ? 0 : travelled, trim, phase)) {
+			ctx.globalAlpha = reduced ? 1 : p.opacity;
+			ctx.beginPath();
 			if (reduced) {
 				// Chevron fixe pointant dans le sens du trafic.
 				const a = 2 * radius;
 				ctx.moveTo(p.x + a * Math.cos(p.angle + 2.5), p.y + a * Math.sin(p.angle + 2.5));
 				ctx.lineTo(p.x, p.y);
 				ctx.lineTo(p.x + a * Math.cos(p.angle - 2.5), p.y + a * Math.sin(p.angle - 2.5));
+				ctx.stroke();
 			} else {
 				ctx.moveTo(p.x + radius, p.y);
 				ctx.arc(p.x, p.y, radius, 0, 2 * Math.PI);
+				ctx.fill();
 			}
 		}
 	});
-	if (reduced) ctx.stroke();
-	else ctx.fill();
 }
 
 export function NetworkDemo() {
@@ -700,7 +704,11 @@ export function NetworkDemo() {
 					))}
 				</ul>
 				<p>Trait plein : filaire · Tirets : Wi-Fi</p>
-				<p>Particules : sens du trafic, vers l'appareil en réception, vers Internet en envoi</p>
+				<p>
+					Particules : sens du trafic, vers l'appareil en réception, vers Internet en envoi ;
+					couleur de la charge du lien
+				</p>
+				<p>Route opérateur et Google : capacités et trafic des autres abonnés supposés</p>
 				<p>« ? » : équipement et liaisons supposés, invisibles au traceroute</p>
 				<p>Contour : équipements du chemin sélectionné</p>
 				<p>Taille : importance du routeur, de l'OLT (petit) au backbone (gros)</p>

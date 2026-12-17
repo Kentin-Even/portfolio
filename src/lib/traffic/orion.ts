@@ -1,5 +1,5 @@
 // Topologie du moteur dérivée du contenu Orion : mêmes identifiants et supports, aucune liste recopiée.
-import { links, nodes, ROOT, routeLinks, routeNodes } from "#/content/orion";
+import { type HopRole, links, nodes, ROOT, routeLinks, routeNodes } from "#/content/orion";
 import { capacityConfig } from "./config";
 import { linkId, toNetworkLinks } from "./topology";
 import type { NetworkLink } from "./types";
@@ -12,7 +12,34 @@ export const orionSource = {
 	gateway: "box",
 };
 
-export const orionLinks = toNetworkLinks(orionSource);
+/**
+ * Liens partagés de la route (opérateur, Google), selon la fonction de leur extrémité aval.
+ * Capacités et charges SUPPOSÉES : ordres de grandeur plausibles, aucune donnée publique ni mesure.
+ * `peakLoad` : part de la capacité occupée à l'heure pleine par le trafic des autres abonnés.
+ */
+const transit: Record<HopRole, { capacityMbps: number; peakLoad: number }> = {
+	olt: { capacityMbps: 10_000, peakLoad: 0.5 },
+	collecte: { capacityMbps: 100_000, peakLoad: 0.55 },
+	bng: { capacityMbps: 100_000, peakLoad: 0.6 },
+	backbone: { capacityMbps: 400_000, peakLoad: 0.5 },
+	border: { capacityMbps: 100_000, peakLoad: 0.8 }, // interconnexion opérateur – Google
+	peering: { capacityMbps: 400_000, peakLoad: 0.45 },
+	"google-core": { capacityMbps: 400_000, peakLoad: 0.4 },
+};
+const roles = new Map(routeNodes.map((n) => [n.id, n.role]));
+
+/** Liens qui portent aussi le trafic des autres abonnés : toute la route, sauf l'accès olt → box, propre au foyer. */
+export const transitLinks = toNetworkLinks(orionSource).flatMap(({ id, source, target }) => {
+	const role = roles.get(target);
+	return role ? [{ id, source, target, ...transit[role] }] : [];
+});
+
+export const orionLinks = toNetworkLinks(orionSource, {
+	...capacityConfig,
+	overrides: Object.fromEntries(
+		transitLinks.map((l) => [l.id, { downloadMbps: l.capacityMbps, uploadMbps: l.capacityMbps }]),
+	),
+});
 
 /** Destination logique « Internet » (sites, streaming…), distincte du DNS Google (`ROOT`). */
 export const WEB = "web";

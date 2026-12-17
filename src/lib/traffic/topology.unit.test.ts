@@ -21,7 +21,7 @@ test("convertit chaque lien Orion, orienté de l'amont vers l'aval", () => {
 	});
 });
 
-test("les liens sans support explicite (route opérateur) sont filaires, en accès Internet", () => {
+test("les liens sans support explicite (route opérateur) sont filaires ; accès du foyer et liens partagés ont leur capacité", () => {
 	// routeLinks déclare [box, olt] : l'orientation ne dépend pas de cet ordre.
 	expect(routeLinks[0]).toEqual(["box", "olt"]);
 	expect(find("box->olt")).toBeUndefined();
@@ -31,7 +31,10 @@ test("les liens sans support explicite (route opérateur) sont filaires, en acc�
 		uploadCapacityMbps: 500,
 	});
 	expect(find("hop-9-0->internet")).toBeUndefined();
-	expect(find("internet->hop-9-0")).toMatchObject({ medium: "wired", uploadCapacityMbps: 500 });
+	expect(find("internet->hop-9-0")).toMatchObject({
+		medium: "wired",
+		uploadCapacityMbps: 400_000,
+	});
 });
 
 test("une même entrée produit le même résultat", () => {

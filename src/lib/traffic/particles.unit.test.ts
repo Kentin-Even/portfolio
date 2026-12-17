@@ -72,6 +72,30 @@ describe("linkParticles", () => {
 		const long = linkParticles(from, { x: 0, y: 1000 }, { downloadMbps: 10, uploadMbps: 0 }, 0);
 		expect(short[1].x - short[0].x).toBeCloseTo(long[1].y - long[0].y);
 	});
+	test("lien plus court que l'espacement : une particule par sens, à tout instant", () => {
+		for (let travelled = 0; travelled < 200; travelled += 7) {
+			const ps = linkParticles(
+				from,
+				{ x: 20, y: 0 },
+				{ downloadMbps: 0.05, uploadMbps: 0.02 },
+				travelled,
+			);
+			expect(ps).toHaveLength(2);
+		}
+	});
+	test("lien court : aucun saut d'opacité aux extrémités, jamais vide", () => {
+		const opacities = (travelled: number) =>
+			linkParticles(from, { x: 25, y: 0 }, { downloadMbps: 1e5, uploadMbps: 1e5 }, travelled).map(
+				(p) => p.opacity,
+			);
+		const sum = (values: number[]) => values.reduce((s, v) => s + v, 0);
+		for (let travelled = 0; travelled < 100; travelled += 0.6) {
+			const now = opacities(travelled);
+			expect(Math.max(...now)).toBeGreaterThan(0.5);
+			// Une image à 60 i/s : 0,6 px. La visibilité totale varie par petites touches.
+			expect(Math.abs(sum(opacities(travelled + 0.6)) - sum(now))).toBeLessThan(0.35);
+		}
+	});
 	test("lien plus court que les marges : rien", () => {
 		expect(
 			linkParticles(from, { x: 10, y: 0 }, { downloadMbps: 10, uploadMbps: 10 }, 0, [5, 5]),

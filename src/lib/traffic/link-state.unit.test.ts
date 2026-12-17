@@ -9,13 +9,13 @@ import {
 	orionLinkStates,
 	SNAPSHOT_SECOND,
 } from "./link-state";
-import { orionLinks } from "./orion";
+import { orionLinks, transitLinks } from "./orion";
 
 test.each([
 	[0, "normal", "line-strong"],
 	[0.699, "normal", "line-strong"],
-	[0.7, "high", "accent"],
-	[0.949, "high", "accent"],
+	[0.7, "high", "load-high"],
+	[0.949, "high", "load-high"],
 	[0.95, "saturated", "danger"],
 	[1, "saturated", "danger"],
 ] as const)("utilisation %s → %s (%s)", (utilization, state, tone) => {
@@ -84,4 +84,30 @@ test("panne DNS seule : le flux DNS tombe, le trafic Internet et ses liens reste
 	const states = orionLinkStates(orionFrame(SNAPSHOT_SECOND, new Set([ROOT])), new Set([ROOT]));
 	for (const l of orionLinks)
 		expect(states.get(l.id) === "down").toBe(l.source === ROOT || l.target === ROOT);
+});
+
+test("trafic des autres abonnés : chaque lien de la route est parcouru dans les deux sens, jour et nuit", () => {
+	for (const second of [3 * 3600, SNAPSHOT_SECOND]) {
+		const flows = new Map(orionFrame(second, new Set()).links.map((l) => [l.linkId, l]));
+		for (const { id } of transitLinks) {
+			expect(flows.get(id)?.downloadMbps).toBeGreaterThan(0);
+			expect(flows.get(id)?.uploadMbps).toBeGreaterThan(0);
+		}
+	}
+});
+
+test("route à l'heure pleine : seule l'interconnexion est en forte charge, rien la nuit", () => {
+	const high = (second: number) => {
+		const states = orionLinkStates(orionFrame(second, new Set()), new Set());
+		return transitLinks.map((l) => l.id).filter((id) => states.get(id) !== "normal");
+	};
+	expect(high(SNAPSHOT_SECOND)).toEqual(["hop-7-0->hop-6-0"]);
+	expect(high(3 * 3600)).toEqual([]);
+});
+
+test("le trafic des autres abonnés n'emprunte pas l'accès du foyer", () => {
+	const frame = orionFrame(SNAPSHOT_SECOND, new Set(["box"]));
+	const flow = (id: string) => frame.links.find((l) => l.linkId === id)?.downloadMbps;
+	expect(flow("olt->box")).toBe(0);
+	expect(flow("collecte->olt")).toBeGreaterThan(0);
 });

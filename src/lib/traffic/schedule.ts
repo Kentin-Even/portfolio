@@ -45,5 +45,11 @@ export const terminalWeights: Readonly<Record<string, { download: number; upload
 	hue: { download: 1, upload: 1 },
 };
 
+/**
+ * Trafic des autres abonnés : il suit la courbe de la journée, sans tomber sous `floor` la nuit
+ * (des milliers de foyers ne s'arrêtent pas en même temps). `uploadRatio` : part montante du descendant.
+ */
+export const transitActivity = { floor: 0.25, uploadRatio: 0.25 };
+
 /** Petit flux DNS (requête montante, réponse descendante), hors volumes du tableau. */
 export const dnsFlow = { client: "macbook air", queryMbps: 0.02, responseMbps: 0.05 };

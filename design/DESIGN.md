@@ -67,7 +67,8 @@ Seuls tokens de couleur autorisés. Utilitaire = préfixe Tailwind + nom (`bg-ca
 | `focus` | ash-900 | ash-100 | Anneau de focus clavier |
 | `success` | moss-600 | moss-400 | Texte de confirmation, second AS d'un schéma réseau (avec légende) |
 | `as-operator` | #3390CF | #7CC4F2 | AS de l'opérateur dans un schéma réseau (avec légende), jamais du texte. Défini dans `src/styles.css` |
-| `danger` | red-600 | red-400 | Texte d'erreur |
+| `load-high` | #B87400 | #FFC53D | Lien en forte charge du graphe Orion (§7.2), jamais du texte. Défini dans `src/styles.css` |
+| `danger` | red-600 | red-400 | Texte d'erreur, lien saturé du graphe Orion (§7.2) |
 
 Il n'existe **que deux niveaux de texte** (`fg`, `fg-secondary`) plus `fg-disabled`. MUST NOT créer un troisième niveau avec `opacity`. *Pourquoi : l'opacité se multiplie avec le fond et fait tomber le contraste sous AA sur `raised`.*
 
@@ -321,22 +322,25 @@ Limitée au graphe Sigma de la démo Orion (`src/components/network-demo.tsx`), 
 |---|---|---|
 | Indisponible | Une extrémité en panne ou sans chemin opérationnel | `line` |
 | Normal, y compris au repos | Utilisation < 70 % | `line-strong` |
-| Forte charge | 70 % à < 95 % | `accent` |
+| Forte charge | 70 % à < 95 % | `load-high` |
 | Saturation imminente ou atteinte | ≥ 95 % | `danger` |
 
-- MAY : plusieurs liens `accent` ou `danger` simultanés, par dérogation au principe 2 et à la règle « un seul chemin actif » ci-dessus. *Pourquoi : ici `accent` signale un état mesuré, pas une action ; le limiter à un lien mentirait sur le réseau.*
-- MUST : un résumé textuel hors graphe liste les liens chargés, saturés et indisponibles, sans `aria-live` (il suit le temps simulé). *Pourquoi : la couleur n'est jamais le seul indice, et `danger` reste proche d'ember.*
+- MAY : plusieurs liens `load-high` ou `danger` simultanés, par dérogation à la règle « un seul chemin actif » ci-dessus. *Pourquoi : la couleur signale un état mesuré ; le limiter à un lien mentirait sur le réseau.*
+- MUST NOT : `accent` pour une charge. *Pourquoi : ember et `danger` sont trop proches pour distinguer « chargé » de « saturé ».*
+- MUST : la route opérateur et Google porte aussi le trafic des autres abonnés ; ses capacités et charges (`src/lib/traffic/orion.ts`) sont supposées, et la légende le dit.
+- MUST : un résumé textuel hors graphe liste les liens chargés, saturés et indisponibles, sans `aria-live` (il suit le temps simulé). *Pourquoi : la couleur n'est jamais le seul indice.*
 - MUST : épaisseur identique pour tous les liens, quels que soient charge, débit, survol ou sélection ; trait plein pour le filaire, tirets courts pour le Wi-Fi uniquement (seule dérogation au « pas de `dashed` » du §5), jamais de tirets pour signaler une panne ou une charge.
 - MUST NOT : chiffre (débit, pourcentage) sur un lien, même au survol, à la sélection ou en pause ; recolorer un lien parce qu'il est sélectionné. Le chemin sélectionné se signale par un contour `focus` sur ses nœuds et la liste textuelle du trajet.
 - MUST : légende compacte (support, couleurs de charge, sens des particules, liaisons supposées du traceroute) ; les nœuds gardent leur couleur d'AS.
 
 **Particules de trafic (exception d'animation au principe 5 et au §6.2).** Seule animation en boucle du site, tolérée parce qu'elle est déclenchée par l'utilisateur : elle ne tourne que pendant la lecture de la timeline (pas de démarrage automatique) et s'arrête en pause, pendant la manipulation du curseur, onglet masqué et au démontage. Réglages et calculs purs dans `src/lib/traffic/particles.ts`.
-- MUST : sens = direction du trafic (réception : de l'amont vers l'appareil ; envoi : vers Internet) ; densité = débit livré de ce sens, sur une échelle logarithmique bornée par paliers ; débit nul = aucune particule ; à débit égal, même espacement à l'écran quelle que soit la longueur du lien. Les deux sens coexistants sont décalés de part et d'autre du trait.
+- MUST : sens = direction du trafic (réception : de l'amont vers l'appareil ; envoi : vers Internet) ; densité = débit livré de ce sens, sur une échelle logarithmique bornée par paliers ; débit nul = aucune particule ; à débit égal, même espacement à l'écran quelle que soit la longueur du lien, sauf lien plus court que cet espacement : il garde une particule par sens. Les deux sens coexistants sont décalés de part et d'autre du trait.
 - MUST : vitesse visuelle constante, indépendante de la vitesse de lecture, de la charge et de la latence ; une particule ne représente pas un paquet.
-- MUST : couleur `fg`, rayon `--border-thick` ; un seul `<canvas>` en `pointer-events-none` au-dessus des liaisons et sous les boutons, projeté comme eux par Sigma ; pas d'élément DOM par particule ; les particules s'arrêtent avant les équipements.
+- MUST : couleur du lien porteur, donc de sa charge ; rayon `--border-thick` ; un seul `<canvas>` en `pointer-events-none` au-dessus des liaisons et sous les boutons, projeté comme eux par Sigma ; pas d'élément DOM par particule ; les particules s'arrêtent avant les équipements.
+- MUST : fondu d'opacité à chaque extrémité du lien (`fadePx`) et départs décalés d'un lien et d'un sens à l'autre. *Pourquoi : des particules qui surgissent et disparaissent ensemble font clignoter les liens courts.*
 - MUST : positions fonction pure de la distance parcourue en lecture (temps réel écoulé, jamais le nombre d'images) : figées en pause, instantané cohérent après un saut.
 - MUST : `requestAnimationFrame` (60 i/s au plus), aucun rendu React par image.
-- MUST NOT : faire varier la taille, la couleur ou la vitesse d'une particule selon la charge ; couvrir les tirets Wi-Fi d'un trait continu.
+- MUST NOT : faire varier la taille ou la vitesse d'une particule selon la charge ; couvrir les tirets Wi-Fi d'un trait continu.
 
 ---
 
@@ -588,7 +592,7 @@ Non vérifié automatiquement : le rendu réel de Bricolage Grotesque en `text-d
 **Couleur et thème**
 - [ ] Sans `data-theme`, la page suit `prefers-color-scheme` ; avec `data-theme="light|dark"`, elle l'ignore.
 - [ ] Aucun flash de thème au chargement (script inline dans `<head>`).
-- [ ] Au plus un élément `bg-accent` (hors curseur, point du nom et liens chargés du graphe Orion, §7.2) visible dans tout viewport de 1280×720 et 390×844.
+- [ ] Au plus un élément `bg-accent` (hors curseur et point du nom) visible dans tout viewport de 1280×720 et 390×844.
 - [ ] `bg-raised` n'apparaît que sur des cadres média et des blocs de code.
 - [ ] Audit axe-core (ou Lighthouse accessibilité) : 0 erreur de contraste en light et en dark.
 

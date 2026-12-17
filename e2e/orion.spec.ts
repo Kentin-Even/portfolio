@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 // Rendu WebGL réel de Sigma : on lit les pixels d'une capture de l'écran, pas les attributs du graphe.
 // Les particules (canvas 2D superposé) sont masquées pendant la mesure pour ne lire que la liaison.
 
-const TONES = ["line", "line-strong", "accent", "danger"] as const;
+const TONES = ["line", "line-strong", "load-high", "danger"] as const;
 
 /** Token le plus proche du pixel le plus « encré » au milieu de la liaison entre deux équipements. */
 async function linkTone(page: Page, from: string, to: string) {
@@ -113,7 +113,7 @@ for (const viewport of [
 			).toBe(0);
 
 			const before = await linkTone(page, "Box", "AP Asus");
-			expect(["line-strong", "accent", "danger"]).toContain(before);
+			expect(["line-strong", "load-high", "danger"]).toContain(before);
 
 			await page.getByRole("button", { name: /^AP Asus,/ }).focus();
 			await page.keyboard.press("Enter");

@@ -1,7 +1,7 @@
 // État affiché d'un lien Orion : la couleur dit la pression sur la capacité (utilisation), jamais le débit brut.
 import { ROOT } from "#/content/orion";
 import { trace } from "#/lib/network";
-import { dayDemands } from "./day";
+import { dayDemands, transitDemands } from "./day";
 import { propagate, type TrafficFrame } from "./engine";
 import { orionLinks, orionTrafficLinks, WEB } from "./orion";
 
@@ -15,10 +15,10 @@ export const LOAD_THRESHOLDS = { high: 0.7, saturated: 0.95 } as const;
 export type LinkState = "down" | "normal" | "high" | "saturated";
 
 /** Token de couleur (DESIGN.md §7.2, exception du graphe Orion) de chaque état. */
-export const linkTone: Record<LinkState, "line" | "line-strong" | "accent" | "danger"> = {
+export const linkTone: Record<LinkState, "line" | "line-strong" | "load-high" | "danger"> = {
 	down: "line",
 	normal: "line-strong",
-	high: "accent",
+	high: "load-high",
 	saturated: "danger",
 };
 
@@ -32,7 +32,7 @@ export function linkState(utilization: number, available: boolean): LinkState {
 
 const trafficPairs = orionTrafficLinks.map((l) => [l.source, l.target] as const);
 
-/** Trafic du réseau Orion à une seconde simulée, nœuds en panne retirés. */
+/** Trafic du foyer et des autres abonnés à une seconde simulée, nœuds en panne retirés. */
 export function orionFrame(
 	simulatedSecond: number,
 	down: ReadonlySet<string>,
@@ -43,7 +43,10 @@ export function orionFrame(
 		seed,
 		links: orionTrafficLinks,
 		down,
-		demands: dayDemands(simulatedSecond, seed, down),
+		demands: [
+			...dayDemands(simulatedSecond, seed, down),
+			...transitDemands(simulatedSecond, seed, down),
+		],
 	});
 }
 

@@ -1,5 +1,6 @@
 // Générateur de demandes de la journée type : fonction pure de (seconde, graine, pannes), sans état cumulé.
 import { DAY_SECONDS } from "./config";
+import { transitLinks } from "./orion";
 import { createRandom } from "./random";
 import {
 	type DayPeriod,
@@ -9,6 +10,7 @@ import {
 	INTERNET_DESTINATION,
 	TRANSITION_SECONDS,
 	terminalWeights,
+	transitActivity,
 	VARIATION,
 } from "./schedule";
 import type { TrafficDemand } from "./types";
@@ -114,4 +116,30 @@ export function dayDemands(
 		},
 	);
 	return demands.filter((d) => !down.has(d.from) && !down.has(d.to));
+}
+
+const peakDownloadMbps = Math.max(...dayPeriods.map((p) => p.downloadMbps));
+
+/** Trafic des autres abonnés : deux demandes locales (une par sens) sur chaque lien partagé de la route. */
+export function transitDemands(
+	second: number,
+	seed: number,
+	down: ReadonlySet<string> = new Set(),
+): TrafficDemand[] {
+	const { floor, uploadRatio } = transitActivity;
+	const activity = floor + (1 - floor) * (level(second, seed, "downloadMbps") / peakDownloadMbps);
+	return transitLinks
+		.filter((l) => !down.has(l.source) && !down.has(l.target))
+		.flatMap(({ id, source, target, capacityMbps, peakLoad }) => {
+			const requestedMbps = capacityMbps * peakLoad * activity;
+			return [
+				{ id: `transit:${id}:download`, from: source, to: target, requestedMbps },
+				{
+					id: `transit:${id}:upload`,
+					from: target,
+					to: source,
+					requestedMbps: requestedMbps * uploadRatio,
+				},
+			];
+		});
 }
