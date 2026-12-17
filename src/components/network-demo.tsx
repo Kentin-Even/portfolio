@@ -6,6 +6,8 @@ import {
 	Laptop,
 	type LucideIcon,
 	Monitor,
+	Pause,
+	Play,
 	Printer,
 	Radio,
 	Router,
@@ -32,6 +34,18 @@ import {
 } from "#/content/orion";
 import { useMountEffect } from "#/hooks/use-mount-effect";
 import { pathToRoot, trace } from "#/lib/network";
+import { createTimeline, formatTime, SPEEDS, TIME_JUMPS, type Timeline } from "#/lib/traffic/clock";
+import { DAY_SECONDS } from "#/lib/traffic/config";
+import { activePeriod } from "#/lib/traffic/day";
+import {
+	type LinkState,
+	LOAD_THRESHOLDS,
+	linkTone,
+	orionFrame,
+	orionLinkStates,
+} from "#/lib/traffic/link-state";
+import { orionLinks } from "#/lib/traffic/orion";
+import { type Flow, linkParticles, PARTICLES } from "#/lib/traffic/particles";
 import { cn } from "#/lib/utils";
 
 const icons: Record<Kind, LucideIcon> = {
@@ -70,7 +84,27 @@ const asStyles: { as: number | null; label: string; tone: string; fill: string }
 	{ as: 15169, label: "AS15169, Google", tone: "success", fill: "fill-success" },
 	{ as: null, label: "AS inconnu", tone: "line-strong", fill: "fill-line-strong" },
 ];
-const layer2 = new Set(["olt", "collecte"]);
+const percent = (ratio: number) => `${Math.round(ratio * 100)} %`;
+const loadLegend: { state: LinkState; label: string }[] = [
+	{ state: "normal", label: `Normal : moins de ${percent(LOAD_THRESHOLDS.high)} de la capacité` },
+	{
+		state: "high",
+		label: `Forte charge : de ${percent(LOAD_THRESHOLDS.high)} à moins de ${percent(LOAD_THRESHOLDS.saturated)}`,
+	},
+	{ state: "saturated", label: `Saturation : ${percent(LOAD_THRESHOLDS.saturated)} et plus` },
+	{ state: "down", label: "Indisponible : aucun chemin opérationnel" },
+];
+const flagged: { state: LinkState; label: string }[] = [
+	{ state: "high", label: "Liens en forte charge" },
+	{ state: "saturated", label: "Liens saturés" },
+	{ state: "down", label: "Liens indisponibles" },
+];
+const fill: Record<LinkState, string> = {
+	down: "fill-line",
+	normal: "fill-line-strong",
+	high: "fill-accent",
+	saturated: "fill-danger",
+};
 
 const byId = new Map(nodes.map((n) => [n.id, n]));
 const allLinks = [...links, ...routeLinks];
@@ -121,31 +155,30 @@ function positionNetwork(simulation: Graph, display: Graph, compact: boolean) {
 	);
 }
 
-type View = { selected: string | null; down: ReadonlySet<string> };
+type View = { selected: string | null; down: ReadonlySet<string>; second: number };
+/** Ce que dessinent les particules : débits livrés par lien et style lu dans les tokens. */
+type Particles = { flows: Map<string, Flow>; color: string; radius: number; button: number };
+type Projection = {
+	graphToViewport(p: { x: number; y: number }): { x: number; y: number };
+	scaleSize(size: number): number;
+};
 
 /** Repeint le graphe Sigma pour une vue donnée ; WebGL ne lit pas les variables CSS, on lit donc les tokens. */
-function paint(graph: Graph, container: HTMLElement, { selected, down }: View) {
-	const parent = trace(allLinks, down, ROOT);
-	const path = selected ? pathToRoot(parent, selected) : [];
-	const ok = (id: string) => !down.has(id) && parent.has(id);
+function paint(graph: Graph, container: HTMLElement, { selected, down, second }: View): Particles {
+	const path = new Set(selected ? pathToRoot(trace(allLinks, down, ROOT), selected) : []);
+	const frame = orionFrame(second, down);
+	const states = orionLinkStates(frame, down);
 	const css = getComputedStyle(container);
 	const token = (name: string) => css.getPropertyValue(`--color-${name}`).trim();
-	graph.forEachEdge((edge, attrs, a, b) => {
-		const onPath =
-			(path.includes(a) && parent.get(a) === b) || (path.includes(b) && parent.get(b) === a);
-		// La couche 2 box → BNG reste en trait faible : on suppose son trajet, on ne le voit pas.
-		const tone = onPath
-			? "accent"
-			: ok(a) && ok(b) && !layer2.has(a) && !layer2.has(b)
-				? "line-strong"
-				: "line";
-		const color = token(tone);
+	// La couleur ne dit que l'état du lien : ni la sélection ni la charge ne touchent l'épaisseur ou les tirets.
+	graph.forEachEdge((edge, attrs) => {
+		const color = token(linkTone[states.get(attrs.linkId) ?? "down"]);
 		graph.mergeEdgeAttributes(edge, {
 			color,
 			gapColor: attrs.medium === "wifi" ? "transparent" : color,
-			size: onPath ? 2 : 1.5,
 		});
 	});
+	const ring = Number.parseFloat(css.getPropertyValue("--border-thick"));
 	const labelStyle = {
 		labelColor: token("fg-secondary"),
 		labelFont: css.getPropertyValue("--font-mono").trim(),
@@ -155,12 +188,84 @@ function paint(graph: Graph, container: HTMLElement, { selected, down }: View) {
 	};
 	graph.forEachNode((id) => {
 		// Un saut garde la couleur de son AS même sur le chemin actif : les liaisons suffisent à le montrer.
-		graph.mergeNodeAttributes(id, { ...labelStyle, color: token(hopTones.get(id) ?? "line") });
+		// Le chemin sélectionné se lit au contour `focus` de ses nœuds, comme les boutons HTML.
+		graph.mergeNodeAttributes(id, {
+			...labelStyle,
+			color: token(hopTones.get(id) ?? "line"),
+			backdropVisibility: path.has(id) ? "visible" : "hidden",
+			backdropBorderColor: token("focus"),
+			backdropBorderWidth: ring,
+			backdropPadding: ring,
+		});
 	});
+	return {
+		flows: new Map(frame.links.map((l) => [l.linkId, l])),
+		color: token("fg"),
+		radius: ring,
+		button: Number.parseFloat(css.getPropertyValue("--size-control-sm")) / 2,
+	};
+}
+
+/**
+ * Dessine les particules sur le canvas superposé, avec la projection de Sigma (alignée sur les boutons HTML).
+ * `travelled` : pixels parcourus ; mouvement réduit → repères fixes en chevrons au lieu de points mobiles.
+ */
+function drawParticles(
+	canvas: HTMLCanvasElement,
+	sigma: Projection,
+	graph: Graph,
+	{ flows, color, radius, button }: Particles,
+	travelled: number,
+	reduced: boolean,
+) {
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return;
+	const dpr = window.devicePixelRatio || 1;
+	const width = Math.round(canvas.clientWidth * dpr);
+	const height = Math.round(canvas.clientHeight * dpr);
+	if (canvas.width !== width || canvas.height !== height) {
+		canvas.width = width;
+		canvas.height = height;
+	}
+	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+	ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+	ctx.fillStyle = color;
+	ctx.strokeStyle = color;
+	ctx.lineWidth = radius / 2;
+	// Dégagement d'une extrémité : le bouton HTML d'un équipement ou le disque Sigma d'un saut, plus une marge.
+	const clearance = (id: string, attrs: { displaySize?: number }) =>
+		(byId.has(id) ? button : sigma.scaleSize(attrs.displaySize ?? 0)) + 2 * radius;
+	ctx.beginPath();
+	graph.forEachEdge((_edge, attrs, source, target, sourceAttrs, targetAttrs) => {
+		const flow = flows.get(attrs.linkId);
+		if (!flow) return;
+		const from = sigma.graphToViewport(sourceAttrs as { x: number; y: number });
+		const to = sigma.graphToViewport(targetAttrs as { x: number; y: number });
+		const trim = [clearance(source, sourceAttrs), clearance(target, targetAttrs)] as const;
+		for (const p of linkParticles(from, to, flow, reduced ? 0 : travelled, trim)) {
+			if (reduced) {
+				// Chevron fixe pointant dans le sens du trafic.
+				const a = 2 * radius;
+				ctx.moveTo(p.x + a * Math.cos(p.angle + 2.5), p.y + a * Math.sin(p.angle + 2.5));
+				ctx.lineTo(p.x, p.y);
+				ctx.lineTo(p.x + a * Math.cos(p.angle - 2.5), p.y + a * Math.sin(p.angle - 2.5));
+			} else {
+				ctx.moveTo(p.x + radius, p.y);
+				ctx.arc(p.x, p.y, radius, 0, 2 * Math.PI);
+			}
+		}
+	});
+	if (reduced) ctx.stroke();
+	else ctx.fill();
 }
 
 export function NetworkDemo() {
 	const [selected, setSelected] = useState<string | null>(null);
+	// Horloge hors React : elle notifie au plus à 1 Hz, jamais à chaque image.
+	const [timeline] = useState<Timeline>(() => createTimeline());
+	const [clock, setClock] = useState(timeline.state);
+	// Seconde simulée affichée : seule entrée temporelle du trafic.
+	const simulatedSecond = Math.floor(clock.second);
 	const [down, setDown] = useState<ReadonlySet<string>>(new Set());
 	const [query, setQuery] = useState("");
 	const [category, setCategory] = useState<Category | null>(null);
@@ -168,12 +273,24 @@ export function NetworkDemo() {
 	const items = useRef(new Map<string, HTMLLIElement>());
 	const graph = useRef<Graph | null>(null);
 	// Copie de la vue pour les rappels Sigma et thème, qui vivent hors du rendu React.
-	const view = useRef<View>({ selected, down });
+	const view = useRef<View>({ selected, down, second: simulatedSecond });
+	const overlay = useRef<HTMLCanvasElement>(null);
+	const particles = useRef<Particles | null>(null);
+	// Redessin des particules, fourni par le montage une fois Sigma prêt.
+	const drawParticlesNow = useRef(() => {});
 
 	const parent = useMemo(() => trace(allLinks, down, ROOT), [down]);
 	const status = (id: string): Status =>
 		down.has(id) ? "failed" : parent.has(id) ? "ok" : "offline";
 	const path = selected ? pathToRoot(parent, selected) : [];
+	const states = useMemo(
+		() => orionLinkStates(orionFrame(simulatedSecond, down), down),
+		[simulatedSecond, down],
+	);
+	const linksIn = (state: LinkState) =>
+		orionLinks
+			.filter((l) => states.get(l.id) === state)
+			.map((l) => `${labelOf(l.source)} – ${labelOf(l.target)}`);
 
 	const q = query.trim().toLowerCase();
 	const filtering = q !== "" || category !== null;
@@ -186,7 +303,9 @@ export function NetworkDemo() {
 	const current = selected ? byId.get(selected) : undefined;
 
 	const repaint = () => {
-		if (graph.current && stage.current) paint(graph.current, stage.current, view.current);
+		if (graph.current && stage.current)
+			particles.current = paint(graph.current, stage.current, view.current);
+		drawParticlesNow.current();
 	};
 	// Le graphe Sigma vit hors de React : chaque action met à jour l'état et le repeint directement.
 	const update = (next: View) => {
@@ -195,12 +314,15 @@ export function NetworkDemo() {
 		view.current = next;
 		repaint();
 	};
-	const select = (id: string | null) => update({ selected: id, down });
+	const select = (id: string | null) => update({ ...view.current, selected: id });
 	const toggleDown = (id: string) => {
 		const next = new Set(down);
 		if (!next.delete(id)) next.add(id);
-		update({ selected, down: next });
+		update({ ...view.current, down: next });
 	};
+	// Manipulation du curseur : l'avance est suspendue, puis lecture/pause revient tel quel.
+	const holdDrag = () => timeline.hold("drag");
+	const releaseDrag = () => timeline.release("drag");
 
 	// Sigma (WebGL) dessine les liaisons ; les boutons HTML restent au-dessus pour les icônes et l'accessibilité.
 	useMountEffect(() => {
@@ -217,16 +339,59 @@ export function NetworkDemo() {
 				displaySize: roleSize[n.role],
 				label: n.tag,
 			});
-		for (const [a, b, medium = "wired"] of allLinks) g.addEdge(a, b, { medium });
+		// Épaisseur unique pour tous les liens, quels que soient l'état, la charge ou la sélection.
+		for (const l of orionLinks)
+			g.addEdge(l.source, l.target, { medium: l.medium, linkId: l.id, size: 1.5 });
 		const simulation = g.copy();
 		const compact = matchMedia("(width < 48rem)");
 		const position = () => positionNetwork(simulation, g, compact.matches);
 		position();
 		simulation.on("eachNodeAttributesUpdated", position);
 		compact.addEventListener("change", position);
-		let renderer: { kill(): void } | undefined;
+		let renderer: (Projection & { kill(): void }) | undefined;
+		// Particules : la distance parcourue n'avance qu'en lecture, au temps réel écoulé (jamais au nombre d'images).
+		const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+		let travelled = 0;
+		let last = 0;
+		let frameId = 0;
+		const draw = () => {
+			if (renderer && overlay.current && particles.current)
+				drawParticles(
+					overlay.current,
+					renderer,
+					g,
+					particles.current,
+					travelled,
+					reducedMotion.matches,
+				);
+		};
+		drawParticlesNow.current = draw;
+		const tick = (now: number) => {
+			travelled += (Math.max(0, now - last) / 1000) * PARTICLES.speedPxPerSecond;
+			last = now;
+			draw();
+			frameId = requestAnimationFrame(tick);
+		};
+		// Boucle active seulement en lecture effective : arrêtée en pause, pendant un glisser, onglet masqué ou mouvement réduit.
+		const animate = () => {
+			const moving = renderer !== undefined && timeline.running() && !reducedMotion.matches;
+			if (moving && !frameId) {
+				last = performance.now();
+				frameId = requestAnimationFrame(tick);
+			} else if (!moving && frameId) {
+				cancelAnimationFrame(frameId);
+				frameId = 0;
+				draw();
+			}
+		};
+		const onReducedMotion = () => {
+			animate();
+			draw();
+		};
+		reducedMotion.addEventListener("change", onReducedMotion);
 		let layout: { kill(): void } | undefined;
 		let settle: ReturnType<typeof setTimeout> | undefined;
+		let resized: ResizeObserver | undefined;
 		let cancelled = false;
 		// Import dynamique : Sigma touche à WebGL et le layout à un Web Worker, absents pendant le rendu serveur.
 		Promise.all([
@@ -266,8 +431,14 @@ export function NetworkDemo() {
 							labelSize: { attribute: "labelSize" },
 							labelVisibility: "visible",
 							labelPosition: "above",
-							// Aucun effet au survol : on retire le halo blanc et le passage au premier plan de Sigma.
-							backdropVisibility: "hidden",
+							// Aucun effet au survol : le halo ne sert qu'au contour du chemin sélectionné (paint).
+							backdropVisibility: { attribute: "backdropVisibility" },
+							backdropColor: "transparent",
+							backdropShadowBlur: 0,
+							backdropBorderColor: { attribute: "backdropBorderColor" },
+							backdropBorderWidth: { attribute: "backdropBorderWidth" },
+							backdropPadding: { attribute: "backdropPadding" },
+							backdropArea: "node",
 							depth: "nodes",
 						},
 					},
@@ -288,10 +459,16 @@ export function NetworkDemo() {
 						li.style.left = `${x}px`;
 						li.style.top = `${y}px`;
 					});
+					// Même projection que les boutons : alignés après layout, zoom, redimensionnement ou changement de densité.
+					draw();
 				});
+				// Sigma n'écoute que `resize` de la fenêtre : une barre de défilement qui apparaît change aussi la largeur.
+				resized = new ResizeObserver(() => sigma.scheduleRender());
+				resized.observe(container);
 				renderer = sigma;
 				graph.current = g;
 				repaint();
+				animate();
 				// Disposition par forces (ForceAtlas2) des sauts de la route, animée puis figée.
 				const fa2 = new FA2Layout(simulation, {
 					settings: {
@@ -310,10 +487,29 @@ export function NetworkDemo() {
 		observer.observe(document.documentElement, { attributeFilter: ["data-theme"] });
 		const mq = matchMedia("(prefers-color-scheme: dark)");
 		mq.addEventListener("change", repaint);
+		const unsubscribe = timeline.subscribe((next) => {
+			setClock(next);
+			animate();
+			const second = Math.floor(next.second);
+			if (second === view.current.second) return;
+			view.current = { ...view.current, second };
+			repaint();
+		});
+		// Onglet masqué : le temps s'arrête ; au retour, l'absence n'est pas rattrapée.
+		const onVisibility = () =>
+			document.hidden ? timeline.hold("hidden") : timeline.release("hidden");
+		document.addEventListener("visibilitychange", onVisibility);
 		return () => {
+			unsubscribe();
+			timeline.pause();
+			cancelAnimationFrame(frameId);
+			reducedMotion.removeEventListener("change", onReducedMotion);
+			drawParticlesNow.current = () => {};
+			document.removeEventListener("visibilitychange", onVisibility);
 			cancelled = true;
 			clearTimeout(settle);
 			layout?.kill();
+			resized?.disconnect();
 			simulation.off("eachNodeAttributesUpdated", position);
 			compact.removeEventListener("change", position);
 			renderer?.kill();
@@ -359,10 +555,13 @@ export function NetworkDemo() {
 
 			<div className="relative aspect-3/4 overflow-hidden rounded-md border border-line bg-raised md:aspect-16/10">
 				<div ref={stage} aria-hidden="true" className="absolute inset-0" />
+				{/* Particules au-dessus des liaisons, sous les boutons, sans capter le pointeur. */}
+				<canvas ref={overlay} className="pointer-events-none absolute inset-0 size-full" />
 				<ul className="pointer-events-none absolute inset-0">
 					{nodes.map((n) => {
 						const s = status(n.id);
 						const isSelected = n.id === selected;
+						const onPath = path.includes(n.id);
 						const dim = filtering && !matches(n);
 						const Icon = s === "failed" ? CircleAlert : icons[n.kind];
 						return (
@@ -385,6 +584,7 @@ export function NetworkDemo() {
 									<span
 										className={cn(
 											"flex size-(--size-control-sm) items-center justify-center rounded-full border bg-canvas transition-colors duration-(--duration-fast) ease-out",
+											onPath && "outline-2 outline-offset-2 outline-focus",
 											isSelected
 												? "border-inverse bg-inverse text-fg-inverse"
 												: s === "failed"
@@ -412,6 +612,72 @@ export function NetworkDemo() {
 				</ul>
 			</div>
 
+			<section aria-label="Heure simulée" className="flex flex-col gap-4">
+				<div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+					<p className="text-h4 tabular-nums">{formatTime(simulatedSecond)}</p>
+					<p className="font-mono text-meta text-fg-secondary">
+						{activePeriod(simulatedSecond).name}
+					</p>
+				</div>
+				<label className="flex flex-col gap-2">
+					<span className="sr-only">Heure simulée sur 24 heures</span>
+					<input
+						type="range"
+						min={0}
+						max={DAY_SECONDS - 60}
+						step={60}
+						value={simulatedSecond - (simulatedSecond % 60)}
+						aria-valuetext={formatTime(simulatedSecond)}
+						onChange={(e) => timeline.seek(Number(e.target.value))}
+						onPointerDown={holdDrag}
+						onPointerUp={releaseDrag}
+						onPointerCancel={releaseDrag}
+						onBlur={releaseDrag}
+						className="h-(--size-control-sm) w-full accent-fg"
+					/>
+				</label>
+				<div className="flex flex-wrap items-center gap-3">
+					<Button type="button" variant="secondary" size="sm" onClick={timeline.toggle}>
+						{clock.playing ? (
+							<Pause strokeWidth={1.5} aria-hidden="true" />
+						) : (
+							<Play strokeWidth={1.5} aria-hidden="true" />
+						)}
+						{clock.playing ? "Mettre en pause" : "Lire"}
+					</Button>
+					<ul className="flex flex-wrap gap-2" aria-label="Vitesse">
+						{SPEEDS.map((speed) => (
+							<li key={speed}>
+								<Button
+									type="button"
+									variant="secondary"
+									size="sm"
+									aria-pressed={clock.speed === speed}
+									onClick={() => timeline.setSpeed(speed)}
+									className="font-mono aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-fg-inverse"
+								>
+									×{speed}
+								</Button>
+							</li>
+						))}
+					</ul>
+					<ul className="flex flex-wrap gap-2" aria-label="Aller à l'heure">
+						{TIME_JUMPS.map(({ label, second }) => (
+							<li key={label}>
+								<Button
+									type="button"
+									variant="secondary"
+									size="sm"
+									onClick={() => timeline.seek(second)}
+								>
+									{label} {formatTime(second)}
+								</Button>
+							</li>
+						))}
+					</ul>
+				</div>
+			</section>
+
 			<div className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-meta-sm text-fg-secondary">
 				<ul className="contents" aria-label="Couleur des routeurs selon leur AS">
 					{asStyles.map(({ label, fill }) => (
@@ -423,9 +689,34 @@ export function NetworkDemo() {
 						</li>
 					))}
 				</ul>
+				<ul className="contents" aria-label="Couleur des liens selon leur charge">
+					{loadLegend.map(({ state, label }) => (
+						<li key={state} className="flex items-center gap-2">
+							<svg viewBox="0 0 12 4" aria-hidden="true" className={cn("h-1 w-3", fill[state])}>
+								<rect width="12" height="4" />
+							</svg>
+							{label}
+						</li>
+					))}
+				</ul>
 				<p>Trait plein : filaire · Tirets : Wi-Fi</p>
+				<p>Particules : sens du trafic, vers l'appareil en réception, vers Internet en envoi</p>
+				<p>« ? » : équipement et liaisons supposés, invisibles au traceroute</p>
+				<p>Contour : équipements du chemin sélectionné</p>
 				<p>Taille : importance du routeur, de l'OLT (petit) au backbone (gros)</p>
 			</div>
+
+			{/* Pas d'aria-live : ce résumé suivra la timeline et ne doit pas être annoncé à chaque seconde. */}
+			<ul className="flex flex-col gap-1 text-body" aria-label="État des liens">
+				{flagged.map(({ state, label }) => {
+					const list = linksIn(state);
+					return (
+						<li key={state}>
+							{label} : {list.length ? list.join(", ") : "aucun"}
+						</li>
+					);
+				})}
+			</ul>
 
 			<p aria-live="polite" className="text-body">
 				{down.size === 0
@@ -490,7 +781,7 @@ export function NetworkDemo() {
 							type="button"
 							variant="secondary"
 							size="sm"
-							onClick={() => update({ selected, down: new Set() })}
+							onClick={() => update({ ...view.current, down: new Set() })}
 						>
 							Rétablir le réseau
 						</Button>

@@ -273,6 +273,7 @@ Syntaxe : `transition-colors duration-(--duration-fast) ease-out`.
 | Filet bas de la nav | scroll > 8px | `border-color` | fast / out |
 | Menu mobile | ouverture / fermeture | `opacity`, `transform` | base / in-out |
 | Navigation entre pages | changement de route | fondu (View Transitions API), MAY | base / out |
+| Particules du graphe Orion | bouton « Lire » de la timeline | position sur un canvas superposé | vitesse constante, sans easing (§7.2) |
 
 MUST NOT animer autre chose. MUST animer uniquement `transform`, `opacity`, les couleurs et — pour le nom seulement — `font-weight`. *Pourquoi : ces propriétés ne déclenchent pas de recalcul de mise en page (le nom est l'exception assumée, bornée à 10 lettres pendant moins de 1,5 s).*
 
@@ -280,6 +281,7 @@ MUST NOT animer autre chose. MUST animer uniquement `transform`, `opacity`, les 
 - MUST : le nom s'affiche directement dans son état final (graisse 800, point visible).
 - MUST : le curseur custom est désactivé, le curseur natif reste visible.
 - MUST : pas de zoom média, pas de `scale` de pression, pas de défilement doux, pas de View Transition.
+- MUST : les particules du graphe Orion ne se déplacent pas ; elles deviennent des chevrons fixes orientés dans le sens du trafic (§7.2).
 - MAY : conserver les transitions de couleur. `theme.css` ramène par défaut toutes les durées à 0.01ms.
 *Pourquoi : les mouvements de grande amplitude déclenchent des troubles vestibulaires ; un changement de couleur non.*
 
@@ -311,6 +313,30 @@ Les projets réels sont souvent confidentiels : chaque visuel est une **représe
   1. **Schéma SVG inline** (préféré) : traits 1.5px, `stroke-line-strong` pour les liaisons, nœuds `fill-canvas stroke-fg`, **un seul** chemin actif en `stroke-accent` / `fill-accent`, libellés `font-mono text-meta-sm fill-fg-secondary`. *Pourquoi : un SVG tokenisé bascule light/dark et reste net.*
   2. **Capture d'une démo reconstituée** : fournie en deux versions (light, dark) ou sur fond neutre, AVIF avec repli WebP, `width`/`height` explicites, `loading="lazy"` sauf le premier visuel, `alt` rédigé dans la langue active.
 - MUST NOT : mockup d'appareil (ordinateur, téléphone), ombre portée, inclinaison 3D, filtre de couleur.
+
+#### Exception : graphe de trafic Orion
+Limitée au graphe Sigma de la démo Orion (`src/components/network-demo.tsx`), où la couleur d'un lien porte une donnée : la pression sur sa capacité (utilisation), jamais le débit brut. Seuils dans `src/lib/traffic/link-state.ts`, inclusifs à gauche.
+
+| État | Condition (priorité dans cet ordre) | Token |
+|---|---|---|
+| Indisponible | Une extrémité en panne ou sans chemin opérationnel | `line` |
+| Normal, y compris au repos | Utilisation < 70 % | `line-strong` |
+| Forte charge | 70 % à < 95 % | `accent` |
+| Saturation imminente ou atteinte | ≥ 95 % | `danger` |
+
+- MAY : plusieurs liens `accent` ou `danger` simultanés, par dérogation au principe 2 et à la règle « un seul chemin actif » ci-dessus. *Pourquoi : ici `accent` signale un état mesuré, pas une action ; le limiter à un lien mentirait sur le réseau.*
+- MUST : un résumé textuel hors graphe liste les liens chargés, saturés et indisponibles, sans `aria-live` (il suit le temps simulé). *Pourquoi : la couleur n'est jamais le seul indice, et `danger` reste proche d'ember.*
+- MUST : épaisseur identique pour tous les liens, quels que soient charge, débit, survol ou sélection ; trait plein pour le filaire, tirets courts pour le Wi-Fi uniquement (seule dérogation au « pas de `dashed` » du §5), jamais de tirets pour signaler une panne ou une charge.
+- MUST NOT : chiffre (débit, pourcentage) sur un lien, même au survol, à la sélection ou en pause ; recolorer un lien parce qu'il est sélectionné. Le chemin sélectionné se signale par un contour `focus` sur ses nœuds et la liste textuelle du trajet.
+- MUST : légende compacte (support, couleurs de charge, sens des particules, liaisons supposées du traceroute) ; les nœuds gardent leur couleur d'AS.
+
+**Particules de trafic (exception d'animation au principe 5 et au §6.2).** Seule animation en boucle du site, tolérée parce qu'elle est déclenchée par l'utilisateur : elle ne tourne que pendant la lecture de la timeline (pas de démarrage automatique) et s'arrête en pause, pendant la manipulation du curseur, onglet masqué et au démontage. Réglages et calculs purs dans `src/lib/traffic/particles.ts`.
+- MUST : sens = direction du trafic (réception : de l'amont vers l'appareil ; envoi : vers Internet) ; densité = débit livré de ce sens, sur une échelle logarithmique bornée par paliers ; débit nul = aucune particule ; à débit égal, même espacement à l'écran quelle que soit la longueur du lien. Les deux sens coexistants sont décalés de part et d'autre du trait.
+- MUST : vitesse visuelle constante, indépendante de la vitesse de lecture, de la charge et de la latence ; une particule ne représente pas un paquet.
+- MUST : couleur `fg`, rayon `--border-thick` ; un seul `<canvas>` en `pointer-events-none` au-dessus des liaisons et sous les boutons, projeté comme eux par Sigma ; pas d'élément DOM par particule ; les particules s'arrêtent avant les équipements.
+- MUST : positions fonction pure de la distance parcourue en lecture (temps réel écoulé, jamais le nombre d'images) : figées en pause, instantané cohérent après un saut.
+- MUST : `requestAnimationFrame` (60 i/s au plus), aucun rendu React par image.
+- MUST NOT : faire varier la taille, la couleur ou la vitesse d'une particule selon la charge ; couvrir les tirets Wi-Fi d'un trait continu.
 
 ---
 
@@ -562,7 +588,7 @@ Non vérifié automatiquement : le rendu réel de Bricolage Grotesque en `text-d
 **Couleur et thème**
 - [ ] Sans `data-theme`, la page suit `prefers-color-scheme` ; avec `data-theme="light|dark"`, elle l'ignore.
 - [ ] Aucun flash de thème au chargement (script inline dans `<head>`).
-- [ ] Au plus un élément `bg-accent` (hors curseur et point du nom) visible dans tout viewport de 1280×720 et 390×844.
+- [ ] Au plus un élément `bg-accent` (hors curseur, point du nom et liens chargés du graphe Orion, §7.2) visible dans tout viewport de 1280×720 et 390×844.
 - [ ] `bg-raised` n'apparaît que sur des cadres média et des blocs de code.
 - [ ] Audit axe-core (ou Lighthouse accessibilité) : 0 erreur de contraste en light et en dark.
 
