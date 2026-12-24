@@ -7,7 +7,7 @@ import { orionLinks, orionTrafficLinks, WEB } from "./orion";
 
 /** Graine de la démo : constante, pour qu'une même seconde donne toujours le même réseau. */
 export const DEMO_SEED = 2026;
-/** Instantané affiché par défaut : 20 h 30. */
+/** Instantané de référence à l'heure pleine : 20 h 30. */
 export const SNAPSHOT_SECOND = 20 * 3600 + 30 * 60;
 /** Seuils d'utilisation, inclusifs à gauche : 0,7 est déjà une forte charge. */
 export const LOAD_THRESHOLDS = { high: 0.7, saturated: 0.95 } as const;

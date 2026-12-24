@@ -6,6 +6,13 @@ export const textLink =
 	"rounded-sm text-fg underline decoration-accent-text decoration-1 underline-offset-4 transition-colors duration-(--duration-fast) ease-out hover:text-accent-text hover:decoration-2 active:text-accent-text active:decoration-fg active:decoration-2";
 
 export function ExternalLink({ label, href }: { label: string; href: string }) {
+	if (href.startsWith("mailto:")) {
+		return (
+			<a href={href} className={textLink}>
+				{label}
+			</a>
+		);
+	}
 	return (
 		<a
 			href={href}

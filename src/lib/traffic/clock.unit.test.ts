@@ -10,12 +10,12 @@ afterEach(() => {
 
 const at = (h: number, m = 0, s = 0) => h * 3600 + m * 60 + s;
 
-test("à l'arrêt par défaut sur 20:30 : le temps réel ne fait rien avancer", () => {
+test("à l'arrêt par défaut sur 12:00 : le temps réel ne fait rien avancer", () => {
 	const t = createTimeline();
 	vi.advanceTimersByTime(10_000);
 	expect(t.state()).toEqual(initialClock);
 	expect(t.running()).toBe(false);
-	expect(formatTime(t.state().second)).toBe("20:30");
+	expect(formatTime(t.state().second)).toBe("12:00");
 });
 
 test("lecture ×60 : une seconde réelle = une minute simulée, notifiée à 1 Hz", () => {
@@ -24,10 +24,10 @@ test("lecture ×60 : une seconde réelle = une minute simulée, notifiée à 1 H
 	t.subscribe((s) => seen.push(s.second));
 	t.play();
 	vi.advanceTimersByTime(500);
-	expect(t.state().second).toBe(at(20, 30, 30)); // interpolé entre deux ticks
+	expect(t.state().second).toBe(at(12, 0, 30)); // interpolé entre deux ticks
 	vi.advanceTimersByTime(2500);
-	expect(t.state().second).toBe(at(20, 33));
-	expect(seen).toEqual([at(20, 30), at(20, 31), at(20, 32), at(20, 33)]);
+	expect(t.state().second).toBe(at(12, 3));
+	expect(seen).toEqual([at(12, 0), at(12, 1), at(12, 2), at(12, 3)]);
 });
 
 test("pause : l'heure est figée", () => {
@@ -36,7 +36,7 @@ test("pause : l'heure est figée", () => {
 	vi.advanceTimersByTime(2000);
 	t.pause();
 	vi.advanceTimersByTime(60_000);
-	expect(t.state()).toMatchObject({ second: at(20, 32), playing: false });
+	expect(t.state()).toMatchObject({ second: at(12, 2), playing: false });
 });
 
 test("changement de vitesse en lecture : le temps déjà écoulé garde l'ancienne vitesse", () => {
@@ -47,7 +47,7 @@ test("changement de vitesse en lecture : le temps déjà écoulé garde l'ancien
 	vi.advanceTimersByTime(1000);
 	t.setSpeed(1);
 	vi.advanceTimersByTime(1000);
-	expect(t.state().second).toBe(at(20, 30) + 60 + 360 + 1);
+	expect(t.state().second).toBe(at(12, 0) + 60 + 360 + 1);
 });
 
 test("saut à une minute : immédiat, sans lancer la lecture", () => {
@@ -86,10 +86,10 @@ test("onglet masqué pendant une manipulation : il faut lever les deux suspensio
 	t.hold("hidden");
 	t.release("drag");
 	vi.advanceTimersByTime(60_000);
-	expect(t.state().second).toBe(at(20, 30));
+	expect(t.state().second).toBe(at(12, 0));
 	t.release("hidden");
 	vi.advanceTimersByTime(1000);
-	expect(t.state().second).toBe(at(20, 31));
+	expect(t.state().second).toBe(at(12, 1));
 });
 
 test("manipulation en pause : reste en pause", () => {
