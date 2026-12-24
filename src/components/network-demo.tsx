@@ -17,10 +17,10 @@ import {
 } from "lucide-react";
 
 import { type CSSProperties, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { asStyles, NetworkLegend } from "#/components/network-legend";
 import { Button } from "#/components/ui/button";
 import {
-	type Category,
-	categories,
 	HOP_COUNT,
 	type HopRole,
 	type Kind,
@@ -37,13 +37,7 @@ import { pathToRoot, trace } from "#/lib/network";
 import { createTimeline, formatTime, SPEEDS, TIME_JUMPS, type Timeline } from "#/lib/traffic/clock";
 import { DAY_SECONDS } from "#/lib/traffic/config";
 import { activePeriod } from "#/lib/traffic/day";
-import {
-	type LinkState,
-	LOAD_THRESHOLDS,
-	linkTone,
-	orionFrame,
-	orionLinkStates,
-} from "#/lib/traffic/link-state";
+import { type LinkState, linkTone, orionFrame, orionLinkStates } from "#/lib/traffic/link-state";
 import { orionLinks } from "#/lib/traffic/orion";
 import { type Flow, linkParticles, PARTICLES } from "#/lib/traffic/particles";
 import { cn } from "#/lib/utils";
@@ -65,7 +59,7 @@ type Status = "ok" | "failed" | "offline";
 const statusLabel: Record<Status, string> = {
 	ok: "en ligne",
 	failed: "en panne",
-	offline: "hors ligne",
+	offline: "sans connexion",
 };
 
 // La taille d'un saut dit son importance dans le réseau, d'après sa fonction supposée.
@@ -78,33 +72,11 @@ const roleSize: Record<HopRole, number> = {
 	border: 8,
 	backbone: 11,
 };
-// La couleur d'un saut dit à quel AS il appartient ; `fill` répète `tone` pour la légende HTML.
-const asStyles: { as: number | null; label: string; tone: string; fill: string }[] = [
-	{ as: 5410, label: "AS5410, Bouygues Telecom", tone: "as-operator", fill: "fill-as-operator" },
-	{ as: 15169, label: "AS15169, Google", tone: "success", fill: "fill-success" },
-	{ as: null, label: "AS inconnu", tone: "line-strong", fill: "fill-line-strong" },
-];
-const percent = (ratio: number) => `${Math.round(ratio * 100)} %`;
-const loadLegend: { state: LinkState; label: string }[] = [
-	{ state: "normal", label: `Normal : moins de ${percent(LOAD_THRESHOLDS.high)} de la capacité` },
-	{
-		state: "high",
-		label: `Forte charge : de ${percent(LOAD_THRESHOLDS.high)} à moins de ${percent(LOAD_THRESHOLDS.saturated)}`,
-	},
-	{ state: "saturated", label: `Saturation : ${percent(LOAD_THRESHOLDS.saturated)} et plus` },
-	{ state: "down", label: "Indisponible : aucun chemin opérationnel" },
-];
 const flagged: { state: LinkState; label: string }[] = [
-	{ state: "high", label: "Liens en forte charge" },
-	{ state: "saturated", label: "Liens saturés" },
-	{ state: "down", label: "Liens indisponibles" },
+	{ state: "high", label: "Liaisons très utilisées" },
+	{ state: "saturated", label: "Liaisons presque pleines ou pleines" },
+	{ state: "down", label: "Connexions coupées" },
 ];
-const fill: Record<LinkState, string> = {
-	down: "fill-line",
-	normal: "fill-line-strong",
-	high: "fill-load-high",
-	saturated: "fill-danger",
-};
 
 const byId = new Map(nodes.map((n) => [n.id, n]));
 const allLinks = [...links, ...routeLinks];
@@ -113,6 +85,32 @@ const hopTones = new Map(
 	routeNodes.map((n) => [n.id, asStyles.find((s) => s.as === n.as)?.tone ?? "line-strong"]),
 );
 const labelOf = (id: string) => labels.get(id) ?? id;
+const steps = new Map(routeNodes.map(({ id, shortLabel }) => [id, shortLabel]));
+const shortLabelOf = (id: string) => steps.get(id) ?? labelOf(id);
+const listFormat = new Intl.ListFormat("fr");
+const names = (list: NetNode[]) => listFormat.format(list.map((n) => n.label));
+const intact = trace(allLinks, new Set(), ROOT);
+/** Appareils qui passent par `id` quand tout fonctionne. */
+const dependents = (id: string) =>
+	nodes.filter((n) => n.id !== id && pathToRoot(intact, n.id).includes(id));
+
+/** Bilan des pannes, recalculé pour toute combinaison ; seul le scénario guidé a sa phrase dédiée. */
+function outageSummary(down: ReadonlySet<string>, offline: NetNode[]) {
+	if (down.size === 1 && down.has("ap"))
+		return "Boîtier Asus en panne. Les deux ordinateurs, PC et PC 2, n'ont plus de connexion. La télé reste connectée, car elle passe directement par la box.";
+	const failed = nodes.filter((n) => down.has(n.id));
+	const connected = nodes.length - 1 - failed.length - offline.length; // sans la destination Google
+	return [
+		`En panne : ${names(failed)}.`,
+		offline.length > 0 && `Sans connexion : ${names(offline)}.`,
+		connected > 0
+			? "Les autres appareils restent connectés."
+			: "Plus aucun appareil n'est connecté.",
+	]
+		.filter(Boolean)
+		.join(" ");
+}
+
 const neighbors = (id: string) =>
 	allLinks.flatMap(([a, b]) => (a === id ? [b] : b === id ? [a] : []));
 // Décalages par rapport à la box, Y vers le bas. Le PC prolonge la branche de l’AP.
@@ -157,7 +155,14 @@ function positionNetwork(simulation: Graph, display: Graph, compact: boolean) {
 
 type View = { selected: string | null; down: ReadonlySet<string>; second: number };
 /** Ce que dessinent les particules : débits livrés par lien et tailles lues dans les tokens ; la couleur est celle du lien. */
-type Particles = { flows: Map<string, Flow>; radius: number; button: number };
+type Particles = {
+	flows: Map<string, Flow>;
+	/** Liens coupés, barrés d'une croix de couleur `cross`. */
+	cut: ReadonlySet<string>;
+	cross: string;
+	radius: number;
+	button: number;
+};
 type Projection = {
 	graphToViewport(p: { x: number; y: number }): { x: number; y: number };
 	scaleSize(size: number): number;
@@ -200,20 +205,22 @@ function paint(graph: Graph, container: HTMLElement, { selected, down, second }:
 	});
 	return {
 		flows: new Map(frame.links.map((l) => [l.linkId, l])),
+		cut: new Set([...states].filter(([, state]) => state === "down").map(([id]) => id)),
+		cross: token("fg-secondary"),
 		radius: ring,
 		button: Number.parseFloat(css.getPropertyValue("--size-control-sm")) / 2,
 	};
 }
 
 /**
- * Dessine les particules sur le canvas superposé, avec la projection de Sigma (alignée sur les boutons HTML).
+ * Dessine les croix des liens coupés et les particules sur le canvas superposé, avec la projection de Sigma (alignée sur les boutons HTML).
  * `travelled` : pixels parcourus ; mouvement réduit → repères fixes en chevrons au lieu de points mobiles.
  */
 function drawParticles(
 	canvas: HTMLCanvasElement,
 	sigma: Projection,
 	graph: Graph,
-	{ flows, radius, button }: Particles,
+	{ flows, cut, cross, radius, button }: Particles,
 	travelled: number,
 	reduced: boolean,
 ) {
@@ -228,7 +235,6 @@ function drawParticles(
 	}
 	ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 	ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-	ctx.lineWidth = radius / 2;
 	// Dégagement d'une extrémité : le bouton HTML d'un équipement ou le disque Sigma d'un saut.
 	// Les chevrons fixes, sans fondu, gardent une marge en plus.
 	const clearance = (id: string, attrs: { displaySize?: number }) =>
@@ -237,12 +243,26 @@ function drawParticles(
 	graph.forEachEdge((_edge, attrs, source, target, sourceAttrs, targetAttrs) => {
 		// Nombre d'or : phases bien réparties, stables d'une image à l'autre (ordre des liens fixe).
 		const phase = (index++ * 0.618) % 1;
-		const flow = flows.get(attrs.linkId);
-		if (!flow) return;
-		ctx.fillStyle = attrs.color;
-		ctx.strokeStyle = attrs.color;
 		const from = sigma.graphToViewport(sourceAttrs as { x: number; y: number });
 		const to = sigma.graphToViewport(targetAttrs as { x: number; y: number });
+		if (cut.has(attrs.linkId)) {
+			const [x, y, arm] = [(from.x + to.x) / 2, (from.y + to.y) / 2, 2 * radius];
+			ctx.globalAlpha = 1;
+			ctx.lineWidth = radius;
+			ctx.strokeStyle = cross;
+			ctx.beginPath();
+			ctx.moveTo(x - arm, y - arm);
+			ctx.lineTo(x + arm, y + arm);
+			ctx.moveTo(x - arm, y + arm);
+			ctx.lineTo(x + arm, y - arm);
+			ctx.stroke();
+			return;
+		}
+		const flow = flows.get(attrs.linkId);
+		if (!flow) return;
+		ctx.lineWidth = radius / 2;
+		ctx.fillStyle = attrs.color;
+		ctx.strokeStyle = attrs.color;
 		const trim = [clearance(source, sourceAttrs), clearance(target, targetAttrs)] as const;
 		for (const p of linkParticles(from, to, flow, reduced ? 0 : travelled, trim, phase)) {
 			ctx.globalAlpha = reduced ? 1 : p.opacity;
@@ -272,7 +292,9 @@ export function NetworkDemo() {
 	const simulatedSecond = Math.floor(clock.second);
 	const [down, setDown] = useState<ReadonlySet<string>>(new Set());
 	const [query, setQuery] = useState("");
-	const [category, setCategory] = useState<Category | null>(null);
+	// Dernière panne levée : le bilan confirme le rétablissement jusqu'à la prochaine sélection.
+	const [restored, setRestored] = useState(false);
+	const title = useRef<HTMLHeadingElement>(null);
 	const stage = useRef<HTMLDivElement>(null);
 	const items = useRef(new Map<string, HTMLLIElement>());
 	const graph = useRef<Graph | null>(null);
@@ -291,20 +313,26 @@ export function NetworkDemo() {
 		() => orionLinkStates(orionFrame(simulatedSecond, down), down),
 		[simulatedSecond, down],
 	);
-	const linksIn = (state: LinkState) =>
-		orionLinks
-			.filter((l) => states.get(l.id) === state)
-			.map((l) => `${labelOf(l.source)} – ${labelOf(l.target)}`);
+	const reports = flagged.flatMap(({ state, label }) => {
+		const local: string[] = [];
+		const remote: string[] = [];
+		for (const { id, source, target } of orionLinks) {
+			if (states.get(id) !== state) continue;
+			const list = steps.has(source) || steps.has(target) ? remote : local;
+			list.push(`${shortLabelOf(source)} – ${shortLabelOf(target)}`);
+		}
+		return local.length || remote.length ? [{ state, label, local, remote }] : [];
+	});
 
 	const q = query.trim().toLowerCase();
-	const filtering = q !== "" || category !== null;
+	const filtering = q !== "";
 	const matches = (n: NetNode) =>
-		(category === null || n.category === category) &&
-		(q === "" || `${n.label} ${kindLabel[n.kind]}`.toLowerCase().includes(q));
-	const matchCount = nodes.filter(matches).length;
+		`${n.label} ${n.alias ?? ""} ${kindLabel[n.kind]}`.toLowerCase().includes(q);
+	const found = filtering ? nodes.filter(matches) : [];
 
 	const offline = nodes.filter((n) => status(n.id) === "offline");
 	const current = selected ? byId.get(selected) : undefined;
+	const dependent = current && current.id !== ROOT ? dependents(current.id) : [];
 
 	const repaint = () => {
 		if (graph.current && stage.current)
@@ -318,10 +346,19 @@ export function NetworkDemo() {
 		view.current = next;
 		repaint();
 	};
-	const select = (id: string | null) => update({ ...view.current, selected: id });
+	const select = (id: string | null) => {
+		setRestored(false);
+		update({ ...view.current, selected: id });
+	};
+	// Le bouton utilisé disparaît avec l'action : le focus passe au titre de la fiche au lieu de se perdre.
+	const thenReadPanel = (action: () => void) => {
+		flushSync(action);
+		title.current?.focus();
+	};
 	const toggleDown = (id: string) => {
 		const next = new Set(down);
 		if (!next.delete(id)) next.add(id);
+		setRestored(next.size === 0);
 		update({ ...view.current, down: next });
 	};
 	// Manipulation du curseur : l'avance est suspendue, puis lecture/pause revient tel quel.
@@ -525,37 +562,43 @@ export function NetworkDemo() {
 
 	return (
 		<div className="flex flex-col gap-6">
-			<div className="flex flex-wrap items-center gap-4">
+			<search className="flex flex-wrap items-center gap-4">
 				<label className="contents">
-					<span className="sr-only">Rechercher un équipement</span>
+					<span className="sr-only">Rechercher un appareil</span>
 					<input
 						type="search"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
-						placeholder="Rechercher un équipement"
+						placeholder="Rechercher un appareil"
+						size={26}
 						className="h-(--size-control-sm) w-full rounded-full border border-line-strong bg-canvas px-4 text-small text-fg placeholder:text-fg-secondary sm:w-auto"
 					/>
 				</label>
-				<ul className="flex flex-wrap gap-2" aria-label="Filtrer par catégorie">
-					{categories.map(({ id, label }) => (
-						<li key={id}>
-							<button
-								type="button"
-								aria-pressed={category === id}
-								onClick={() => setCategory(category === id ? null : id)}
-								className="inline-flex h-(--size-control-sm) items-center whitespace-nowrap rounded-full border border-line-strong px-4 font-mono text-meta-sm text-fg-secondary transition-colors duration-(--duration-fast) ease-out hover:border-fg hover:text-fg aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-fg-inverse"
-							>
-								{label}
-							</button>
-						</li>
-					))}
-				</ul>
-				<p className="font-mono text-meta text-fg-secondary">
-					{filtering
-						? `${matchCount} sur ${nodes.length} équipements`
-						: `${nodes.length} équipements`}
-				</p>
-			</div>
+				{found.length > 0 && (
+					<ul className="flex flex-wrap gap-2" aria-label="Appareils trouvés">
+						{found.map((n) => (
+							<li key={n.id}>
+								<Button
+									type="button"
+									variant="secondary"
+									size="sm"
+									onClick={() =>
+										thenReadPanel(() => {
+											setQuery("");
+											select(n.id);
+										})
+									}
+								>
+									{n.label}
+								</Button>
+							</li>
+						))}
+					</ul>
+				)}
+				<output className="text-small text-fg-secondary">
+					{filtering && found.length === 0 && "Aucun appareil trouvé. Essayez « PC » ou « Box »."}
+				</output>
+			</search>
 
 			<div className="relative aspect-3/4 overflow-hidden rounded-md border border-line bg-raised md:aspect-16/10">
 				<div ref={stage} aria-hidden="true" className="absolute inset-0" />
@@ -616,13 +659,182 @@ export function NetworkDemo() {
 				</ul>
 			</div>
 
-			<section aria-label="Heure simulée" className="flex flex-col gap-4">
+			<p className="text-small text-fg-secondary">
+				Représentation reconstituée, données fictives. Certaines étapes vers Google proviennent
+				d'une mesure réelle. Le trafic est simulé.
+			</p>
+
+			<section aria-labelledby="fiche-titre" className="flex flex-col gap-4">
+				<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+					<h3 id="fiche-titre" ref={title} tabIndex={-1} className="text-h4">
+						{current
+							? `${current.label}, ${statusLabel[status(current.id)]}`
+							: "Choisissez un appareil"}
+					</h3>
+					{current && (
+						<p className="font-mono text-meta text-fg-secondary">{kindLabel[current.kind]}</p>
+					)}
+				</div>
+				{/* Ne dépend jamais de l'heure simulée : annoncé une fois par panne ou rétablissement. */}
+				<p aria-live="polite" className="max-w-reading text-body text-pretty empty:hidden">
+					{down.size > 0
+						? outageSummary(down, offline)
+						: restored && "Connexion rétablie. Tous les appareils peuvent de nouveau se connecter."}
+				</p>
+				{!current && (
+					<p className="max-w-reading text-body text-pretty">
+						Choisissez-le sur la carte ou par son nom pour suivre son trajet. Vous pouvez commencer
+						par le PC : par quel appareil passe-t-il pour rejoindre la box ?
+					</p>
+				)}
+				{current?.id === ROOT && (
+					<p className="max-w-reading text-body text-pretty">
+						C'est la destination des trajets de cette démo : un service de Google.
+					</p>
+				)}
+				{current && dependent.length > 0 && status(current.id) === "ok" && (
+					<p className="max-w-reading text-body text-pretty">
+						{names(dependent)} passent par cet appareil pour se connecter.
+					</p>
+				)}
+				{current && status(current.id) === "offline" && (
+					<p className="max-w-reading text-body text-pretty">
+						Cet appareil fonctionne, mais il ne peut plus joindre le service de Google.
+					</p>
+				)}
+				{current && current.id !== ROOT && path.length > 0 && (
+					<>
+						<ol aria-label="Trajet" className="flex flex-wrap gap-x-2 gap-y-1 text-body">
+							{[
+								...path.filter((id) => id !== ROOT && byId.has(id)).map(labelOf),
+								"Réseau de l'opérateur",
+								"Google",
+							].map((step, i) => (
+								<li key={step} className="flex gap-2">
+									{i > 0 && <span aria-hidden="true">→</span>}
+									{step}
+								</li>
+							))}
+						</ol>
+						<details>
+							<summary className="cursor-pointer py-2 text-body">Voir toutes les étapes</summary>
+							<ol className="mt-2 flex list-inside list-decimal flex-col gap-1 font-mono text-meta wrap-anywhere text-fg-secondary">
+								{path.map((id) => (
+									<li key={id}>{labelOf(id)}</li>
+								))}
+							</ol>
+							<p className="mt-4 text-small text-fg-secondary">
+								Relié directement à : {neighbors(current.id).map(labelOf).join(", ")}. Étapes
+								comptées par la mesure depuis la box, Google compris : {HOP_COUNT}.
+							</p>
+						</details>
+					</>
+				)}
+				{current?.id === "pc 1" && down.size === 0 && (
+					<p className="max-w-reading text-body text-pretty">
+						Le PC passe par le boîtier Asus. Si ce boîtier s'arrête, la télé perdra-t-elle aussi sa
+						connexion ?
+					</p>
+				)}
+				<div className="flex flex-wrap gap-3">
+					{!current && (
+						<Button
+							type="button"
+							variant="secondary"
+							size="sm"
+							onClick={() => thenReadPanel(() => select("pc 1"))}
+						>
+							Sélectionner le PC
+						</Button>
+					)}
+					{current?.id === "pc 1" && down.size === 0 && (
+						<Button
+							type="button"
+							variant="secondary"
+							size="sm"
+							onClick={() => thenReadPanel(() => select("ap"))}
+						>
+							Sélectionner le boîtier Asus
+						</Button>
+					)}
+					{current && current.id !== ROOT && (
+						<Button
+							key="panne"
+							type="button"
+							variant="secondary"
+							size="sm"
+							onClick={() => toggleDown(current.id)}
+						>
+							{down.has(current.id)
+								? `Rétablir : ${current.label}`
+								: `Simuler une panne : ${current.label}`}
+						</Button>
+					)}
+					{down.size > 0 && (
+						<Button
+							type="button"
+							variant="secondary"
+							size="sm"
+							onClick={() =>
+								thenReadPanel(() => {
+									setRestored(true);
+									update({ ...view.current, down: new Set() });
+								})
+							}
+						>
+							Rétablir le réseau
+						</Button>
+					)}
+				</div>
+			</section>
+
+			<NetworkLegend />
+
+			<section
+				aria-labelledby="journee-titre"
+				className="flex flex-col gap-4 border-t border-line pt-6"
+			>
+				<h3 id="journee-titre" className="text-h4">
+					La circulation au fil de la journée
+				</h3>
+				<p className="max-w-reading text-body text-pretty">
+					Déplacez le curseur pour voir comment les connexions sont utilisées à différentes heures.
+				</p>
 				<div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+					<p className="font-mono text-meta text-fg-secondary">Heure simulée</p>
 					<p className="text-h4 tabular-nums">{formatTime(simulatedSecond)}</p>
 					<p className="font-mono text-meta text-fg-secondary">
 						{activePeriod(simulatedSecond).name}
 					</p>
 				</div>
+				{/* Pas d'aria-live : ce bilan suit la timeline et ne doit pas être annoncé à chaque seconde. */}
+				{reports.length > 0 ? (
+					<ul className="flex flex-col gap-1 text-body" aria-label="État des liaisons">
+						{reports.map(({ state, label, local, remote }) => (
+							<li key={state}>
+								{local.length > 0 && (
+									<p>
+										{label} : {local.join(", ")}
+									</p>
+								)}
+								{remote.length > 0 && (
+									<details>
+										<summary className="cursor-pointer py-2">
+											{label} au-delà de la box : {remote.length}
+										</summary>
+										<ul className="text-small text-fg-secondary">
+											{remote.map((connection) => (
+												<li key={connection}>{connection}</li>
+											))}
+										</ul>
+									</details>
+								)}
+							</li>
+						))}
+					</ul>
+				) : (
+					<p className="text-body">Aucune liaison chargée ou coupée.</p>
+				)}
 				<label className="flex flex-col gap-2">
 					<span className="sr-only">Heure simulée sur 24 heures</span>
 					<input
@@ -640,162 +852,52 @@ export function NetworkDemo() {
 						className="h-(--size-control-sm) w-full accent-fg"
 					/>
 				</label>
-				<div className="flex flex-wrap items-center gap-3">
+				<div>
 					<Button type="button" variant="secondary" size="sm" onClick={timeline.toggle}>
 						{clock.playing ? (
 							<Pause strokeWidth={1.5} aria-hidden="true" />
 						) : (
 							<Play strokeWidth={1.5} aria-hidden="true" />
 						)}
-						{clock.playing ? "Mettre en pause" : "Lire"}
+						{clock.playing ? "Mettre en pause" : "Lancer la journée"}
 					</Button>
-					<ul className="flex flex-wrap gap-2" aria-label="Vitesse">
-						{SPEEDS.map((speed) => (
-							<li key={speed}>
-								<Button
-									type="button"
-									variant="secondary"
-									size="sm"
-									aria-pressed={clock.speed === speed}
-									onClick={() => timeline.setSpeed(speed)}
-									className="font-mono aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-fg-inverse"
-								>
-									×{speed}
-								</Button>
-							</li>
-						))}
-					</ul>
-					<ul className="flex flex-wrap gap-2" aria-label="Aller à l'heure">
-						{TIME_JUMPS.map(({ label, second }) => (
-							<li key={label}>
-								<Button
-									type="button"
-									variant="secondary"
-									size="sm"
-									onClick={() => timeline.seek(second)}
-								>
-									{label} {formatTime(second)}
-								</Button>
-							</li>
-						))}
-					</ul>
 				</div>
+				<details>
+					<summary className="cursor-pointer py-2 text-body">Régler la lecture</summary>
+					<div className="mt-2 flex flex-wrap items-center gap-3">
+						<ul className="flex flex-wrap gap-2" aria-label="Vitesse">
+							{SPEEDS.map((speed) => (
+								<li key={speed}>
+									<Button
+										type="button"
+										variant="secondary"
+										size="sm"
+										aria-pressed={clock.speed === speed}
+										onClick={() => timeline.setSpeed(speed)}
+										className="font-mono aria-pressed:border-inverse aria-pressed:bg-inverse aria-pressed:text-fg-inverse"
+									>
+										×{speed}
+									</Button>
+								</li>
+							))}
+						</ul>
+						<ul className="flex flex-wrap gap-2" aria-label="Aller à l'heure">
+							{TIME_JUMPS.map(({ label, second }) => (
+								<li key={label}>
+									<Button
+										type="button"
+										variant="secondary"
+										size="sm"
+										onClick={() => timeline.seek(second)}
+									>
+										{label} {formatTime(second)}
+									</Button>
+								</li>
+							))}
+						</ul>
+					</div>
+				</details>
 			</section>
-
-			<div className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-meta-sm text-fg-secondary">
-				<ul className="contents" aria-label="Couleur des routeurs selon leur AS">
-					{asStyles.map(({ label, fill }) => (
-						<li key={label} className="flex items-center gap-2">
-							<svg viewBox="0 0 8 8" aria-hidden="true" className={cn("size-3", fill)}>
-								<circle cx="4" cy="4" r="4" />
-							</svg>
-							{label}
-						</li>
-					))}
-				</ul>
-				<ul className="contents" aria-label="Couleur des liens selon leur charge">
-					{loadLegend.map(({ state, label }) => (
-						<li key={state} className="flex items-center gap-2">
-							<svg viewBox="0 0 12 4" aria-hidden="true" className={cn("h-1 w-3", fill[state])}>
-								<rect width="12" height="4" />
-							</svg>
-							{label}
-						</li>
-					))}
-				</ul>
-				<p>Trait plein : filaire · Tirets : Wi-Fi</p>
-				<p>
-					Particules : sens du trafic, vers l'appareil en réception, vers Internet en envoi ;
-					couleur de la charge du lien
-				</p>
-				<p>Route opérateur et Google : capacités et trafic des autres abonnés supposés</p>
-				<p>« ? » : équipement et liaisons supposés, invisibles au traceroute</p>
-				<p>Contour : équipements du chemin sélectionné</p>
-				<p>Taille : importance du routeur, de l'OLT (petit) au backbone (gros)</p>
-			</div>
-
-			{/* Pas d'aria-live : ce résumé suivra la timeline et ne doit pas être annoncé à chaque seconde. */}
-			<ul className="flex flex-col gap-1 text-body" aria-label="État des liens">
-				{flagged.map(({ state, label }) => {
-					const list = linksIn(state);
-					return (
-						<li key={state}>
-							{label} : {list.length ? list.join(", ") : "aucun"}
-						</li>
-					);
-				})}
-			</ul>
-
-			<p aria-live="polite" className="text-body">
-				{down.size === 0
-					? "Tous les équipements sont en ligne."
-					: `${down.size} en panne, ${offline.length} hors ligne en conséquence${offline.length ? ` : ${offline.map((n) => n.label).join(", ")}.` : "."}`}
-			</p>
-
-			<div className="grid gap-6 border-t border-line pt-6 lg:grid-cols-12">
-				{current ? (
-					<dl className="grid gap-4 lg:col-span-8 lg:grid-cols-2">
-						<div>
-							<dt className="font-mono text-meta text-fg-secondary">Équipement</dt>
-							<dd className="text-h4">
-								{current.label}
-								<span className="sr-only">, </span>
-								<span className="ml-2 font-mono text-meta font-regular text-fg-secondary">
-									{kindLabel[current.kind]}
-								</span>
-							</dd>
-						</div>
-						<div>
-							<dt className="font-mono text-meta text-fg-secondary">État</dt>
-							<dd className="text-body">{statusLabel[status(current.id)]}</dd>
-						</div>
-						<div>
-							<dt className="font-mono text-meta text-fg-secondary">Connecté à</dt>
-							<dd className="text-body">{neighbors(current.id).map(labelOf).join(", ")}</dd>
-						</div>
-						<div>
-							<dt className="font-mono text-meta text-fg-secondary">Chemin vers le DNS Google</dt>
-							<dd className="text-body">
-								{path.length ? path.map(labelOf).join(" puis ") : "Aucun chemin"}
-							</dd>
-						</div>
-						{path.includes("box") && (
-							<div>
-								<dt className="font-mono text-meta text-fg-secondary">Sauts IP jusqu'à 8.8.8.8</dt>
-								<dd className="text-body">{HOP_COUNT}</dd>
-							</div>
-						)}
-					</dl>
-				) : (
-					<p className="text-body text-fg-secondary lg:col-span-8">
-						Sélectionnez un équipement pour voir ses liaisons et son chemin jusqu'au DNS de Google.
-					</p>
-				)}
-				<div className="flex flex-wrap items-start gap-3 lg:col-span-4 lg:justify-end">
-					{current && current.id !== ROOT && (
-						<Button
-							type="button"
-							variant="secondary"
-							size="sm"
-							onClick={() => toggleDown(current.id)}
-						>
-							{down.has(current.id)
-								? `Rétablir ${current.label}`
-								: `Simuler une panne : ${current.label}`}
-						</Button>
-					)}
-					{down.size > 0 && (
-						<Button
-							type="button"
-							variant="secondary"
-							size="sm"
-							onClick={() => update({ ...view.current, down: new Set() })}
-						>
-							Rétablir le réseau
-						</Button>
-					)}
-				</div>
-			</div>
 		</div>
 	);
 }

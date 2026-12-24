@@ -90,9 +90,14 @@ function SectionHeader({ id, title, note }: { id: string; title: string; note?: 
 }
 
 function Projects() {
+	const published = projects.filter((project) => project.href).length;
 	return (
 		<section id="projets" aria-labelledby="projets-titre" className={cn(container, section)}>
-			<SectionHeader id="projets-titre" title="Projets" note={`${projects.length} études de cas`} />
+			<SectionHeader
+				id="projets-titre"
+				title="Projets"
+				note={`${published} ${published === 1 ? "étude" : "études"} de cas`}
+			/>
 			{projects.map((p) => (
 				<ProjectCard key={`${p.title}-${p.year}`} project={p} />
 			))}
@@ -110,7 +115,8 @@ function ProjectCard({ project: p }: { project: Project }) {
 			<div className="flex flex-col items-start gap-4 lg:col-span-5">
 				<p className="flex flex-wrap gap-4 font-mono text-meta text-fg-secondary">
 					<span>{p.role}</span>
-					<span>{off ? "À venir" : p.year}</span>
+					<span>{p.year}</span>
+					{off && <span>Étude de cas à venir</span>}
 				</p>
 				<h3 className={cn("text-h3 text-balance", off && "text-fg-secondary")}>
 					{off ? (

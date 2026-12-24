@@ -12,6 +12,15 @@ export const Route = createFileRoute("/projets/orion")({
 const container = "mx-auto w-full max-w-content px-4 md:px-6 lg:px-12";
 const grid = "grid grid-cols-4 gap-4 lg:grid-cols-12 lg:gap-6";
 
+function Blocks({ blocks }: Pick<(typeof orion.sections)[number], "blocks">) {
+	return blocks.map(({ title, text }) => (
+		<div key={text}>
+			{title && <h3 className="mb-2 text-h4">{title}</h3>}
+			<p className="text-body text-pretty">{text}</p>
+		</div>
+	));
+}
+
 function Orion() {
 	const meta = [
 		["Rôle", orion.role],
@@ -37,7 +46,7 @@ function Orion() {
 					</div>
 				))}
 				<div>
-					<dt className="font-mono text-meta text-fg-secondary">Stack</dt>
+					<dt className="font-mono text-meta text-fg-secondary">Technologies</dt>
 					<dd>
 						<ul className="mt-1 flex flex-wrap gap-2">
 							{orion.stack.map((t) => (
@@ -55,22 +64,24 @@ function Orion() {
 
 			<section aria-labelledby="demo-titre" className="mt-12">
 				<h2 id="demo-titre" className="text-h4">
-					Démo
+					Suivez le trajet d'une connexion
 				</h2>
-				<p className="mt-2 max-w-reading text-body text-fg-secondary">
-					Cherchez un équipement, filtrez par catégorie, sélectionnez-en un pour voir son chemin
-					jusqu'au DNS de Google, puis simulez une panne pour voir ce qu'elle entraîne.
+				<p className="mt-2 max-w-reading text-body text-pretty text-fg-secondary">
+					Pour découvrir le principe d'Orion, prenons un exemple : un réseau domestique, ses
+					appareils et leur chemin jusqu'à un service de Google. Essayez sans risque, rien ne change
+					chez vous.
 				</p>
 				<div className="mt-6">
 					<NetworkDemo />
 				</div>
-				<p className="mt-4 text-small text-fg-secondary">
-					Représentation reconstituée, données fictives. Seule la route vers 8.8.8.8 est réelle
-					(traceroute depuis un réseau domestique).
-				</p>
+				<div className="mt-12 flex max-w-reading flex-col gap-4 text-body text-pretty">
+					{orion.bridge.map((text) => (
+						<p key={text}>{text}</p>
+					))}
+				</div>
 			</section>
 
-			{orion.sections.map(({ title, text }) => (
+			{orion.sections.map(({ title, blocks, details }) => (
 				<section
 					key={title}
 					aria-labelledby={`${title}-titre`}
@@ -82,9 +93,19 @@ function Orion() {
 					>
 						{title}
 					</h2>
-					<p className="col-span-4 max-w-reading text-body text-pretty lg:col-span-7 lg:col-start-5">
-						{text}
-					</p>
+					<div className="col-span-4 flex max-w-reading flex-col gap-6 lg:col-span-7 lg:col-start-5">
+						<Blocks blocks={blocks} />
+						{details && (
+							<details className="border-t border-line pt-4">
+								<summary className="cursor-pointer py-2 text-body font-semibold">
+									{details.summary}
+								</summary>
+								<div className="mt-4 flex flex-col gap-6">
+									<Blocks blocks={details.blocks} />
+								</div>
+							</details>
+						)}
+					</div>
 				</section>
 			))}
 

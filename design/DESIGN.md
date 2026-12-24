@@ -274,7 +274,7 @@ Syntaxe : `transition-colors duration-(--duration-fast) ease-out`.
 | Filet bas de la nav | scroll > 8px | `border-color` | fast / out |
 | Menu mobile | ouverture / fermeture | `opacity`, `transform` | base / in-out |
 | Navigation entre pages | changement de route | fondu (View Transitions API), MAY | base / out |
-| Particules du graphe Orion | bouton « Lire » de la timeline | position sur un canvas superposé | vitesse constante, sans easing (§7.2) |
+| Particules du graphe Orion | bouton « Lancer la journée » de la timeline | position sur un canvas superposé | vitesse constante, sans easing (§7.2) |
 
 MUST NOT animer autre chose. MUST animer uniquement `transform`, `opacity`, les couleurs et — pour le nom seulement — `font-weight`. *Pourquoi : ces propriétés ne déclenchent pas de recalcul de mise en page (le nom est l'exception assumée, bornée à 10 lettres pendant moins de 1,5 s).*
 
@@ -331,7 +331,10 @@ Limitée au graphe Sigma de la démo Orion (`src/components/network-demo.tsx`), 
 - MUST : un résumé textuel hors graphe liste les liens chargés, saturés et indisponibles, sans `aria-live` (il suit le temps simulé). *Pourquoi : la couleur n'est jamais le seul indice.*
 - MUST : épaisseur identique pour tous les liens, quels que soient charge, débit, survol ou sélection ; trait plein pour le filaire, tirets courts pour le Wi-Fi uniquement (seule dérogation au « pas de `dashed` » du §5), jamais de tirets pour signaler une panne ou une charge.
 - MUST NOT : chiffre (débit, pourcentage) sur un lien, même au survol, à la sélection ou en pause ; recolorer un lien parce qu'il est sélectionné. Le chemin sélectionné se signale par un contour `focus` sur ses nœuds et la liste textuelle du trajet.
-- MUST : légende compacte (support, couleurs de charge, sens des particules, liaisons supposées du traceroute) ; les nœuds gardent leur couleur d'AS.
+- MUST : un lien indisponible porte une croix `fg-secondary` en son milieu, dessinée sur le canvas des particules. *Pourquoi : `line` et `line-strong` sont deux gris trop proches pour distinguer « coupé » de « normal ».*
+- MUST : légende (`src/components/network-legend.tsx`) en trois repères toujours visibles (contour du trajet, support, utilisation), avec le sens des particules et les liaisons supposées ; les AS, les étapes et les seuils dans des `<details>` natifs fermés au départ. Les nœuds gardent leur couleur d'AS.
+- MUST : dire que l'opérateur affiché est celui de la connexion de la démo, pas celui d'Orion.
+- MUST : bilan d'une panne sous le graphe, en phrases, dans une zone `aria-live` indépendante de l'heure simulée.
 
 **Particules de trafic (exception d'animation au principe 5 et au §6.2).** Seule animation en boucle du site, tolérée parce qu'elle est déclenchée par l'utilisateur : elle ne tourne que pendant la lecture de la timeline (pas de démarrage automatique) et s'arrête en pause, pendant la manipulation du curseur, onglet masqué et au démontage. Réglages et calculs purs dans `src/lib/traffic/particles.ts`.
 - MUST : sens = direction du trafic (réception : de l'amont vers l'appareil ; envoi : vers Internet) ; densité = débit livré de ce sens, sur une échelle logarithmique bornée par paliers ; débit nul = aucune particule ; à débit égal, même espacement à l'écran quelle que soit la longueur du lien, sauf lien plus court que cet espacement : il garde une particule par sens. Les deux sens coexistants sont décalés de part et d'autre du trait.

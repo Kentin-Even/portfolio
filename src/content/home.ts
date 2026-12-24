@@ -1,18 +1,14 @@
-// Contenu de la page d'accueil. Les entrées marquées TODO sont des emplacements à remplacer
-// par des informations réelles (DESIGN.md §9 : uniquement des faits vrais et attribuables).
-
-export const email = "kentineven02@gmail.com"; // TODO: adresse réelle
+export const email = "kentineven02@gmail.com";
 
 export const lead =
-	"Développeur full-stack TypeScript\u00a0: je conçois des applications web rapides, accessibles et faciles à faire évoluer."; // TODO: relire
+	"Développeur full-stack TypeScript, je transforme des données complexes en applications web simples à utiliser.";
 
 export type Social = { label: string; href: string };
 
-// TODO: ajouter LinkedIn et le CV (PDF) quand les URL existent.
 export const socials: Social[] = [
 	{ label: "GitHub", href: "https://github.com/Kentin-Even" },
 	{ label: "LinkedIn", href: "https://www.linkedin.com/in/kentineven/" },
-	{ label: "CV", href: "/CV-Kentin-Even.pdf" },
+	{ label: "Demander mon CV", href: `mailto:${email}?subject=Demande%20de%20CV` },
 ];
 
 export type Project = {
@@ -35,10 +31,28 @@ export const projects: Project[] = [
 		role: "Développeur full-stack",
 		year: "2026",
 		result:
-			"Visualiser un réseau comme un graphe, le filtrer et mesurer l'impact d'une panne. Démo sur un réseau fictif.",
-		tags: ["TypeScript", "React", "Neo4j"], // TODO: garder uniquement ce qui est utilisé dans Orion
+			"Une carte interactive pour explorer le réseau d'un opérateur et repérer les équipements touchés par une panne.",
+		tags: ["TypeScript", "TanStack Start", "Neo4j"],
 		schema: ["Réseau", "Graphe", "Impact"],
 		href: "/projets/orion",
+	},
+	{
+		title: "Application Syslog",
+		role: "Développeur et intégrateur",
+		year: "2024",
+		result:
+			"Les équipes support retrouvent au même endroit les événements enregistrés par les équipements pour comprendre un incident.",
+		tags: ["Next.js", "Node.js", "MySQL"],
+		schema: ["Équipements", "Journaux", "Recherche"],
+	},
+	{
+		title: "Reconnaissance vestimentaire",
+		role: "Vision par ordinateur et développement mobile",
+		year: "2026",
+		result:
+			"Une application mobile reconnaît en temps réel trois catégories de vêtements dans les images de la caméra.",
+		tags: ["YOLOv8", "FastAPI", "Flutter"],
+		schema: ["Image", "Détection", "Vêtements"],
 	},
 	{
 		title: "Portfolio Braise",
@@ -49,31 +63,17 @@ export const projects: Project[] = [
 		tags: ["TanStack Start", "Tailwind CSS", "Drizzle"],
 		schema: ["Tokens", "Thème", "Pages"],
 	},
-	// TODO: remplacer par de vrais projets (3 à 5 au total, ordre = pertinence).
-	{
-		title: "Projet à renseigner",
-		role: "Rôle à renseigner",
-		year: "2025",
-		result: "Une phrase qui dit ce que le projet permet de faire.",
-		tags: ["React", "Node.js", "PostgreSQL"],
-		schema: ["Client", "API", "Base"],
-	},
-	{
-		title: "Projet à renseigner",
-		role: "Rôle à renseigner",
-		year: "2024",
-		result: "Une phrase qui dit ce que le projet permet de faire.",
-		tags: ["TypeScript", "Docker"],
-		schema: ["Source", "Service", "Sortie"],
-	},
 ];
 
 // Technologies maîtrisées d'abord dans chaque ligne. TODO: réordonner selon ton niveau réel.
 export const stack: { domain: string; items: string }[] = [
 	{ domain: "Langages", items: "TypeScript, JavaScript, Python, Java, SQL, Shell" },
-	{ domain: "Frontend", items: "React, TanStack Start, Tailwind CSS, Ogma (Linkurious/WebGL)" },
+	{
+		domain: "Frontend",
+		items: "React, TanStack Start, Next.js, Tailwind CSS, Ogma (WebGL), Leaflet, Sigma.js",
+	},
 	{ domain: "Backend", items: "Node.js, API REST, Spring Boot, FastAPI" },
-	{ domain: "DevOps", items: "Docker, Git/GitHub, GitHub Actions (CI/CD)" },
+	{ domain: "DevOps", items: "Docker, Git, GitLab CI, GitHub Actions" },
 	{ domain: "Tests", items: "Vitest, Playwright" },
 	{ domain: "Base de données", items: "PostgreSQL, MySQL, Neo4j, ClickHouse" },
 	{ domain: "Outils IA", items: "Claude Code, Cursor, T3 Code" },
@@ -88,21 +88,22 @@ export type Experience = {
 	impact: string;
 };
 
-// Antéchronologique. TODO: remplacer par le parcours réel.
+// Antéchronologique.
 export const experiences: Experience[] = [
 	{
 		start: "Septembre 2024",
 		end: "Septembre 2026",
 		title: "Développeur Full Stack (alternance)",
 		org: "SFR (Direction Exécutive Réseau)",
-		impact: "Développé l'application web Orion, jumeau numérique du réseau SFR.",
+		impact:
+			"J'ai développé Orion, l'application web qui permet aux ingénieurs d'explorer le jumeau numérique du réseau SFR et d'analyser les incidents.",
 	},
 	{
 		start: "Septembre 2023",
 		end: "Septembre 2024",
-		title: "Développeur / Intégrateur outils Cybersécurité (alternance)",
+		title: "Développeur et intégrateur d'outils de cybersécurité (alternance)",
 		org: "SFR (Direction Exécutive Réseau)",
 		impact:
-			"Réduit de 50% le délai d'investigation des équipes support en développant une application web de consultation des logs de 4 000 équipements",
+			"J'ai centralisé la consultation des journaux réseau dans une application web pour accélérer les investigations des équipes support.",
 	},
 ];

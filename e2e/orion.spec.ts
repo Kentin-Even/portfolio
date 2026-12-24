@@ -74,7 +74,7 @@ async function linkTone(page: Page, from: string, to: string) {
 async function openDemo(page: Page) {
 	await page.goto("/projets/orion");
 	await page.locator("[aria-hidden=true] canvas").first().waitFor();
-	await page.getByRole("button", { name: /^AP Asus,/ }).scrollIntoViewIfNeeded();
+	await page.getByRole("button", { name: /^Boîtier Asus,/ }).scrollIntoViewIfNeeded();
 	await page.waitForTimeout(2500);
 }
 
@@ -112,26 +112,26 @@ for (const viewport of [
 				),
 			).toBe(0);
 
-			const before = await linkTone(page, "Box", "AP Asus");
+			const before = await linkTone(page, "Box", "Boîtier Asus");
 			expect(["line-strong", "load-high", "danger"]).toContain(before);
 
-			await page.getByRole("button", { name: /^AP Asus,/ }).focus();
+			await page.getByRole("button", { name: /^Boîtier Asus,/ }).focus();
 			await page.keyboard.press("Enter");
-			await tabTo(page, "Simuler une panne : AP Asus");
+			await tabTo(page, "Simuler une panne : Boîtier Asus");
 			await page.keyboard.press("Enter");
 			await expect(
-				page.getByText("1 en panne, 2 hors ligne en conséquence : PC, PC 2."),
+				page.getByText(/PC et PC 2, n'ont plus de connexion\. La télé reste connectée/),
 			).toBeVisible();
 			await expect(page.getByRole("button", { name: "TV, en ligne" })).toBeVisible();
-			await expect(page.getByText(/^Liens indisponibles : Box – AP Asus/)).toBeVisible();
-			await expect.poll(() => linkTone(page, "Box", "AP Asus")).toBe("line");
+			await expect(page.getByText(/^Connexions coupées : Box – Boîtier Asus/)).toBeVisible();
+			await expect.poll(() => linkTone(page, "Box", "Boîtier Asus")).toBe("line");
 			// La TV reste servie : sa liaison n'est pas indisponible.
 			expect(await linkTone(page, "Box", "TV")).not.toBe("line");
 
-			await expect(page.locator(":focus")).toHaveText("Rétablir AP Asus");
+			await expect(page.locator(":focus")).toHaveText("Rétablir : Boîtier Asus");
 			await page.keyboard.press("Enter");
-			await expect(page.getByText("Tous les équipements sont en ligne.")).toBeVisible();
-			await expect.poll(() => linkTone(page, "Box", "AP Asus")).toBe(before);
+			await expect(page.getByText(/^Connexion rétablie/)).toBeVisible();
+			await expect.poll(() => linkTone(page, "Box", "Boîtier Asus")).toBe(before);
 			expect(errors).toEqual([]);
 			await context.close();
 		});
@@ -166,7 +166,7 @@ test("boucle d'animation : en lecture seulement, aucune boucle résiduelle aprè
 	await openDemo(page);
 	expect(await framesDuring(page, 1000)).toBeLessThan(5);
 	// Clavier et non souris : le curseur custom lance sa propre boucle au premier mouvement.
-	await press(page, "Lire");
+	await press(page, "Lancer la journée");
 	const playing = await framesDuring(page, 1000);
 	expect(playing).toBeGreaterThan(20);
 
@@ -175,14 +175,14 @@ test("boucle d'animation : en lecture seulement, aucune boucle résiduelle aprè
 		history.pushState(history.state, "", "/");
 		dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
 	});
-	await expect(page.getByRole("button", { name: "Lire" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Lancer la journée" })).toHaveCount(0);
 	// Le DOM part avant le nettoyage de l'effet : quelques images peuvent encore passer, une boucle résiduelle jamais.
 	await expect.poll(() => framesDuring(page, 1000)).toBeLessThan(5);
 	await page.goBack();
-	await page.getByRole("button", { name: /^AP Asus,/ }).waitFor();
+	await page.getByRole("button", { name: /^Boîtier Asus,/ }).waitFor();
 	await page.waitForTimeout(2500);
 	expect(await framesDuring(page, 1000)).toBeLessThan(5);
-	await press(page, "Lire");
+	await press(page, "Lancer la journée");
 	// Une seule boucle : pas de doublement du rythme après remontage.
 	expect(await framesDuring(page, 1000)).toBeLessThan(playing * 1.5);
 });
@@ -192,7 +192,7 @@ test("mouvement réduit : lecture sans boucle d'animation", async ({ browser }) 
 	const page = await context.newPage();
 	await page.addInitScript(countFrames);
 	await openDemo(page);
-	await press(page, "Lire");
+	await press(page, "Lancer la journée");
 	await page.waitForTimeout(500);
 	// Sigma repeint au plus une fois par seconde simulée affichée ; aucune boucle par image.
 	expect(await framesDuring(page, 1000)).toBeLessThan(5);

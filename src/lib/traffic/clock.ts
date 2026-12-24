@@ -1,6 +1,5 @@
 // Horloge de la timeline : avance par temps réel écoulé (jamais au nombre d'images), recalcul au plus à 1 Hz.
 import { DAY_SECONDS } from "./config";
-import { SNAPSHOT_SECOND } from "./link-state";
 
 /** Vitesses : secondes simulées par seconde réelle. */
 export const SPEEDS = [1, 60, 360] as const;
@@ -24,9 +23,12 @@ export interface ClockState {
 	speed: Speed;
 }
 
-/** Pas de démarrage automatique : vue initiale figée sur l'instantané de 20 h 30. */
+/** Midi : aucune liaison chargée, pour que la panne simulée soit le seul écart visible. */
+export const START_SECOND = 12 * 3600;
+
+/** Pas de démarrage automatique : vue initiale figée à midi. */
 export const initialClock: ClockState = {
-	second: SNAPSHOT_SECOND,
+	second: START_SECOND,
 	playing: false,
 	speed: DEFAULT_SPEED,
 };
