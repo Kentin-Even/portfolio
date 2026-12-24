@@ -76,3 +76,25 @@ jobs:
           else
             jq -r '"### ${{ matrix.kind }} : \(.numPassedTests)/\(.numTotalTests) réussis, \(.numFailedTests) échoués"' report.json
           fi >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: deploy
+    needs: [lint-build, tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {}
+    concurrency: deploy
+    steps:
+      # La commande exécutée est imposée par authorized_keys sur le VPS (voir README).
+      - name: Deploy on the VPS
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077; echo "$VPS_SSH_KEY" > ~/.ssh/deploy)
+          echo "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -T -i ~/.ssh/deploy -o BatchMode=yes -o ServerAliveInterval=30 "$VPS_USER@$VPS_HOST"
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
